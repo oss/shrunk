@@ -144,6 +144,21 @@ def test_shared_org_lookup_has_deadline() -> None:
     assert db.organizations.find.call_args.kwargs["max_time_ms"] == 1000
 
 
+def test_all_links_sorts_only_the_paginated_result_branch() -> None:
+    db = Mock()
+    db.urls.aggregate.return_value = iter([{"count": [], "result": []}])
+    SearchClient(db=db, client=Mock()).execute_url(
+        "admin", {**query(), "set": [{"set": "all"}], "pagination": {"skip": 10, "limit": 10}}
+    )
+
+    pipeline = db.urls.aggregate.call_args.args[0]
+    assert all("$group" not in stage and "$sort" not in stage for stage in pipeline)
+    assert pipeline[-1]["$facet"] == {
+        "count": [{"$count": "count"}],
+        "result": [{"$sort": {"timeCreated": 1, "_id": 1}}, {"$skip": 10}, {"$limit": 10}],
+    }
+
+
 def test_access_request_html_escapes_all_substitutions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

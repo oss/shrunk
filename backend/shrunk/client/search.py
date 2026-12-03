@@ -143,7 +143,6 @@ class SearchClient:
             raise RuntimeError(f"Bad sort key {query['sort']['key']}")
 
         result_sort = {sort_key: sort_order, "_id": sort_order}
-        pipeline.append({"$sort": result_sort})
 
         # Add is_expired field
         now = datetime.now(timezone.utc)
@@ -190,30 +189,27 @@ class SearchClient:
         if "owner" in query and query["owner"]:
             pipeline.append({"$match": {"owner._id": query["owner"]}})
 
-        # A link can match more than one selected set (for example, an org link
-        # that is also returned by the shared-links pipeline). Deduplicate the
-        # complete result set before counting and paginating it. $group does not
-        # preserve input order, so restore the requested stable ordering after
-        # replacing each group with its first document.
-        pipeline.extend(
-            [
-                {"$group": {"_id": "$_id", "document": {"$first": "$$ROOT"}}},
-                {"$replaceRoot": {"newRoot": "$document"}},
-                {"$sort": result_sort},
-            ]
-        )
+        if "shared" in sets:
+            # The union can return a link twice. Sort before grouping so the
+            # first copy uses the same relevance ordering as the results.
+            pipeline.extend(
+                [
+                    {"$sort": result_sort},
+                    {"$group": {"_id": "$_id", "document": {"$first": "$$ROOT"}}},
+                    {"$replaceRoot": {"newRoot": "$document"}},
+                ]
+            )
 
-        # Pagination.
-        facet = {
-            "count": [{"$count": "count"}],
-            "result": [{"$skip": 0}],
-        }
+        # Sort only the result branch so MongoDB can apply the page limit to the sort.
+        page: List[Dict[str, Any]] = [{"$sort": result_sort}]
         if "pagination" in query:
-            facet["result"] = [
-                {"$skip": query["pagination"]["skip"]},
-                {"$limit": query["pagination"]["limit"]},
-            ]
-        pipeline.append({"$facet": facet})
+            page.extend(
+                [
+                    {"$skip": query["pagination"]["skip"]},
+                    {"$limit": query["pagination"]["limit"]},
+                ]
+            )
+        pipeline.append({"$facet": {"count": [{"$count": "count"}], "result": page}})
 
         # Execute the query on the urls collection
         # Always use urls collection since shared pipeline also queries urls
