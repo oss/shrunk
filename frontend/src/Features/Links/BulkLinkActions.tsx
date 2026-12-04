@@ -105,7 +105,12 @@ export default function BulkLinkActions({
     <>
       {selectedIds.length > 0 && (
         <TooltipProvider>
-          <div className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-md border border-border bg-popover px-4 py-3 text-popover-foreground shadow-lg animate-in zoom-in-0">
+          <div aria-hidden="true" className="h-28 shrink-0 sm:h-20" />
+          <div
+            role="group"
+            aria-label="Selected link actions"
+            className="fixed inset-x-3 bottom-3 z-40 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-md border border-border bg-popover px-3 py-2 text-popover-foreground shadow-lg animate-in zoom-in-0 sm:bottom-6 sm:px-4 sm:py-3"
+          >
             <Tooltip>
               <TooltipTrigger asChild>
                 <span>
@@ -125,12 +130,12 @@ export default function BulkLinkActions({
                 </span>
               </TooltipTrigger>
               <TooltipContent>
-                {someVisibleSelected
-                  ? 'Select all visible links'
-                  : 'Deselect all visible links'}
+                {allVisibleSelected
+                  ? 'Deselect all visible links'
+                  : 'Select all visible links'}
               </TooltipContent>
             </Tooltip>
-            <span className="text-sm font-semibold whitespace-nowrap">
+            <span className="min-w-0 text-sm font-semibold">
               {visibleSelectedCount} of {totalVisible} selected on this page
             </span>
             <div className="flex items-center gap-1">

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CirclePlusIcon, PlusCircleIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +35,7 @@ interface TokenInput {
 
 interface Props {
   heading: string;
+  headingLevel?: 1 | 2;
   tokenLabel: string;
   queryKey: unknown[];
   loadTokens: () => Promise<AccessTokenData[]>;
@@ -43,6 +44,7 @@ interface Props {
 
 export default function AccessTokenManager({
   heading,
+  headingLevel = 1,
   tokenLabel,
   queryKey,
   loadTokens,
@@ -51,6 +53,10 @@ export default function AccessTokenManager({
   const titleId = useId();
   const descriptionId = useId();
   const queryClient = useQueryClient();
+  const opener = useRef<HTMLButtonElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
+  const [showErrors, setShowErrors] = useState(false);
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [newToken, setNewToken] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -84,12 +90,10 @@ export default function AccessTokenManager({
   });
 
   const onGenerate = () => {
-    if (!title.trim()) {
-      toast.error('You must give this a title');
-      return;
-    }
-    if (!description.trim()) {
-      toast.error('What are you using this project for?');
+    if (!title.trim() || !description.trim()) {
+      setShowErrors(true);
+      const firstInvalidField = !title.trim() ? titleField : descriptionField;
+      firstInvalidField.current?.focus();
       return;
     }
 
@@ -107,16 +111,29 @@ export default function AccessTokenManager({
     }
   };
 
+  const titleInvalid = showErrors && !title.trim();
+  const descriptionInvalid = showErrors && !description.trim();
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const tokens = tokensQuery.data ?? [];
   const validPermissions = permissionsQuery.data ?? [];
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="app-page-heading">{heading}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Heading
+          className={
+            headingLevel === 1 ? 'app-page-heading' : 'text-2xl font-bold'
+          }
+        >
+          {heading}
+        </Heading>
         <Button
           aria-label={`Generate ${tokenLabel.toLowerCase()}`}
-          onClick={() => setGeneratorOpen(true)}
+          ref={opener}
+          onClick={() => {
+            setShowErrors(false);
+            setGeneratorOpen(true);
+          }}
         >
           <CirclePlusIcon />
           Generate
@@ -133,7 +150,13 @@ export default function AccessTokenManager({
       </div>
 
       <Sheet open={generatorOpen} onOpenChange={setGeneratorOpen}>
-        <SheetContent className="w-full sm:max-w-[720px]">
+        <SheetContent
+          className="w-full sm:max-w-[720px]"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!newToken) opener.current?.focus();
+          }}
+        >
           <SheetHeader>
             <SheetTitle>{tokenLabel}</SheetTitle>
           </SheetHeader>
@@ -149,19 +172,42 @@ export default function AccessTokenManager({
               <Label htmlFor={titleId}>Title</Label>
               <Input
                 id={titleId}
+                ref={titleField}
+                required
+                aria-invalid={titleInvalid || undefined}
+                aria-describedby={titleInvalid ? titleId + '-error' : undefined}
                 placeholder="What is the name of your project?"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
               />
+              {titleInvalid && (
+                <p id={titleId + '-error'} className="text-sm text-destructive">
+                  Enter a title.
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor={descriptionId}>Description</Label>
               <Textarea
                 id={descriptionId}
+                ref={descriptionField}
+                required
+                aria-invalid={descriptionInvalid || undefined}
+                aria-describedby={
+                  descriptionInvalid ? descriptionId + '-error' : undefined
+                }
                 placeholder="What are you using this token for?"
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
+              {descriptionInvalid && (
+                <p
+                  id={descriptionId + '-error'}
+                  className="text-sm text-destructive"
+                >
+                  Enter a description.
+                </p>
+              )}
             </div>
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Permissions</legend>
@@ -199,7 +245,12 @@ export default function AccessTokenManager({
         open={newToken !== null}
         onOpenChange={(open) => !open && setNewToken(null)}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            opener.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{tokenLabel} Generated</DialogTitle>
             <DialogDescription>

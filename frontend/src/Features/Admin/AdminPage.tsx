@@ -77,9 +77,9 @@ export default function Admin(): React.ReactElement {
         <Tabs
           value={activeTab}
           onValueChange={handleTabChange}
-          className="mt-8"
+          className="mt-4 sm:mt-8"
         >
-          <TabsList>
+          <TabsList className="h-auto max-w-full flex-wrap justify-start">
             <TabsTrigger value="analytics">
               <span className="inline-flex items-center gap-2.5">
                 <ChartLineIcon className="h-4 w-4 shrink-0" />

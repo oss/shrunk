@@ -1,5 +1,5 @@
 import { PlusCircleIcon, XIcon } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { getOrganizations } from '@/Features/Organizations/Api';
@@ -202,6 +202,7 @@ export default function CollaboratorModal({
     }
   };
 
+  const opener = useRef<HTMLElement | null>(null);
   const availableTabs = [
     ...(['netid', undefined].includes(onlyActiveTab) ? ['netid'] : []),
     ...(['org', undefined].includes(onlyActiveTab) ? ['org'] : []),
@@ -216,12 +217,26 @@ export default function CollaboratorModal({
         }
       }}
     >
-      <DialogContent className="sm:max-w-[720px]">
+      <DialogContent
+        className="grid-rows-[auto_minmax(0,1fr)] sm:max-w-[720px]"
+        onOpenAutoFocus={() => {
+          opener.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (opener.current?.isConnected) {
+            event.preventDefault();
+            opener.current.focus();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Collaborate</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="-mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 py-1">
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="min-w-0 flex-1">
               {activeTab === 'netid' ? (
@@ -381,9 +396,11 @@ export default function CollaboratorModal({
                   return (
                     <div
                       key={`${entity.type}-${entity._id}`}
-                      className="flex items-center justify-between gap-3 rounded-md border border-border bg-background p-3"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background p-3"
                     >
-                      <span className="min-w-0 truncate">{displayName}</span>
+                      <span className="min-w-0 wrap-anywhere">
+                        {displayName}
+                      </span>
                       <div className="flex shrink-0 items-center gap-2">
                         <ButtonGroup>
                           <Select

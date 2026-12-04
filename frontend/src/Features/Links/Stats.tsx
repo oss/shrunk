@@ -44,11 +44,7 @@ import {
   transferLink,
 } from '@/Features/Links/Api';
 import { EditLinkDrawer } from '@/Features/Links/EditLinkDrawer';
-import {
-  daysBetween,
-  getLinkFromAlias,
-  getRedirectFromAlias,
-} from '@/Shared/Lib/Utils';
+import { daysBetween, getRedirectFromAlias } from '@/Shared/Lib/Utils';
 import CollaboratorModal, { Collaborator } from '@/Shared/CollaboratorModal';
 import ErrorPage from '@/Shared/ui/error-page';
 import { RouteFallback } from '@/Shared/ui/route-fallback';
@@ -633,13 +629,11 @@ export function Stats(): React.ReactElement {
 
   return (
     <TooltipProvider>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
-          <div className="mt-[19px] mb-[19px] flex items-center gap-2">
-            <h1 className="m-0 truncate text-2xl font-bold">
-              {!linkInfo?.is_tracking_pixel_link
-                ? getLinkFromAlias(linkInfo?.alias || '', false)
-                : linkInfo?.alias}
+          <div className="my-4 flex flex-wrap items-center gap-2">
+            <h1 className="m-0 text-2xl font-bold wrap-anywhere">
+              {linkInfo?.alias}
             </h1>
             <Badge variant="destructive">
               {linkInfo?.is_tracking_pixel_link ? 'Tracking Pixel' : 'Link'}
@@ -647,67 +641,127 @@ export function Stats(): React.ReactElement {
           </div>
         </div>
 
-        <div className="flex max-w-full gap-2 overflow-x-auto">
-          <ButtonGroup className="shrink-0">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    navigator.clipboard.writeText(
-                      linkInfo
-                        ? getRedirectFromAlias(
-                            linkInfo.alias,
-                            linkInfo.is_tracking_pixel_link,
-                          )
-                        : '',
-                    );
-                    toast.success('Link copied to clipboard');
-                  }}
-                >
-                  <CopyIcon />
-                  Copy
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Copy link to clipboard</TooltipContent>
-            </Tooltip>
-            {mayEdit && (
-              <>
-                <Button
-                  variant="outline"
-                  aria-label="Edit link"
-                  onClick={() => {
-                    setEditModalVisible(true);
-                  }}
-                >
-                  <PencilIcon />
-                  Edit
-                </Button>
-                <Button
-                  variant="outline"
-                  aria-label="Collaborate on link"
-                  onClick={() => {
-                    setCollabModalVisible(true);
-                  }}
-                >
-                  <UsersIcon />
-                  Collaborate
-                </Button>
-              </>
-            )}
-          </ButtonGroup>
+        <div
+          role="group"
+          aria-label="Link actions"
+          className="flex max-w-full flex-wrap gap-2"
+        >
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(
+                    linkInfo
+                      ? getRedirectFromAlias(
+                          linkInfo.alias,
+                          linkInfo.is_tracking_pixel_link,
+                        )
+                      : '',
+                  );
+                  toast.success('Link copied to clipboard');
+                }}
+              >
+                <CopyIcon />
+                Copy
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Copy link to clipboard</TooltipContent>
+          </Tooltip>
+          {mayEdit && (
+            <>
+              <Button
+                variant="outline"
+                aria-label="Edit link"
+                onClick={() => {
+                  setEditModalVisible(true);
+                }}
+              >
+                <PencilIcon />
+                Edit
+              </Button>
+              <Button
+                variant="outline"
+                aria-label="Collaborate on link"
+                onClick={() => {
+                  setCollabModalVisible(true);
+                }}
+              >
+                <UsersIcon />
+                Collaborate
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-4">
         <div className="w-full">
-          <div className="rounded-lg border border-border p-6">
-            <div className="flex flex-col gap-4 lg:flex-row">
+          <div className="rounded-lg border border-border p-4 sm:p-6">
+            <div className="flex flex-col gap-4 lg:flex-row-reverse">
+              <div className="w-full min-w-0 flex-1 overflow-hidden rounded-md border border-border lg:self-start">
+                {!isTrackingPixel && (
+                  <div className="grid grid-cols-[minmax(0,36%)_minmax(0,1fr)] border-b border-border sm:grid-cols-[180px_minmax(0,1fr)]">
+                    <div className="border-r border-border bg-muted/50 px-3 py-2 text-sm font-medium text-muted-foreground sm:px-6 sm:py-4">
+                      Original URL
+                    </div>
+                    <div className="px-3 py-2 text-sm break-all sm:px-6 sm:py-4">
+                      {linkInfo?.long_url}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-[minmax(0,36%)_minmax(0,1fr)] border-b border-border sm:grid-cols-[180px_minmax(0,1fr)]">
+                  <div className="border-r border-border bg-muted/50 px-3 py-2 text-sm font-medium text-muted-foreground sm:px-6 sm:py-4">
+                    Owner
+                  </div>
+
+                  <div className="px-3 py-2 text-sm wrap-anywhere sm:px-6 sm:py-4">
+                    {linkInfo?.owner.type === 'org' ? (
+                      <RouterLink
+                        to={`/app/orgs/${linkInfo.owner._id}`}
+                        className="underline underline-offset-4"
+                      >
+                        {linkInfo.owner.org_name}
+                      </RouterLink>
+                    ) : (
+                      linkInfo?.owner._id
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={
+                    isTrackingPixel
+                      ? 'grid grid-cols-[minmax(0,36%)_minmax(0,1fr)] border-b border-border sm:grid-cols-[180px_minmax(0,1fr)]'
+                      : 'grid grid-cols-[minmax(0,36%)_minmax(0,1fr)] border-b border-border sm:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[180px_minmax(0,1fr)_180px_minmax(0,1fr)]'
+                  }
+                >
+                  <div className="border-r border-border bg-muted/50 px-3 py-2 text-sm font-medium text-muted-foreground sm:px-6 sm:py-4">
+                    Date Created
+                  </div>
+                  <div className="border-b border-border px-3 py-2 text-sm sm:border-b-0 sm:px-6 sm:py-4 lg:border-r">
+                    {dateCreatedText}
+                  </div>
+
+                  {!isTrackingPixel && (
+                    <>
+                      <div className="border-r border-border bg-muted/50 px-3 py-2 text-sm font-medium text-muted-foreground sm:px-6 sm:py-4">
+                        Date Expires
+                      </div>
+                      <div className="px-3 py-2 text-sm sm:px-6 sm:py-4">
+                        {dateExpiresText}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
               {!linkInfo?.is_tracking_pixel_link && (
-                <div className="flex shrink-0 flex-col items-center gap-4">
+                <div className="mx-auto flex max-w-full shrink-0 flex-col items-center gap-2 sm:gap-4 lg:mx-0">
                   <div
                     id="qrcode"
-                    className="rounded-md border border-border bg-background p-3"
+                    className="max-w-full rounded-md border border-border bg-background p-3 [&_canvas]:h-auto! [&_canvas]:max-w-full"
                   >
                     <QRCodeCanvas
                       title={`QR code for ${linkInfo?.alias ?? 'link'}`}
@@ -767,64 +821,6 @@ export function Stats(): React.ReactElement {
                   </div>
                 </div>
               )}
-
-              <div className="min-w-0 flex-1 self-start overflow-hidden rounded-md border border-border">
-                {!isTrackingPixel && (
-                  <div className="grid grid-cols-1 border-b border-border sm:grid-cols-[180px_minmax(0,1fr)]">
-                    <div className="border-b border-border bg-muted/50 px-4 py-3 text-sm font-medium text-muted-foreground sm:border-r sm:border-b-0 sm:px-6 sm:py-4">
-                      Original URL
-                    </div>
-                    <div className="px-4 py-3 text-sm break-all sm:px-6 sm:py-4">
-                      {linkInfo?.long_url}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 border-b border-border sm:grid-cols-[180px_minmax(0,1fr)]">
-                  <div className="border-b border-border bg-muted/50 px-4 py-3 text-sm font-medium text-muted-foreground sm:border-r sm:border-b-0 sm:px-6 sm:py-4">
-                    Owner
-                  </div>
-
-                  <div className="px-4 py-3 text-sm break-words sm:px-6 sm:py-4">
-                    {linkInfo?.owner.type === 'org' ? (
-                      <RouterLink
-                        to={`/app/orgs/${linkInfo.owner._id}`}
-                        className="underline underline-offset-4"
-                      >
-                        {linkInfo.owner.org_name}
-                      </RouterLink>
-                    ) : (
-                      linkInfo?.owner._id
-                    )}
-                  </div>
-                </div>
-
-                <div
-                  className={
-                    isTrackingPixel
-                      ? 'grid grid-cols-1 border-b border-border sm:grid-cols-[180px_minmax(0,1fr)]'
-                      : 'grid grid-cols-1 border-b border-border sm:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[180px_minmax(0,1fr)_180px_minmax(0,1fr)]'
-                  }
-                >
-                  <div className="border-b border-border bg-muted/50 px-4 py-3 text-sm font-medium text-muted-foreground sm:border-r sm:border-b-0 sm:px-6 sm:py-4">
-                    Date Created
-                  </div>
-                  <div className="border-b border-border px-4 py-3 text-sm sm:border-b-0 sm:px-6 sm:py-4 lg:border-r">
-                    {dateCreatedText}
-                  </div>
-
-                  {!isTrackingPixel && (
-                    <>
-                      <div className="border-b border-border bg-muted/50 px-4 py-3 text-sm font-medium text-muted-foreground sm:border-r sm:border-b-0 sm:px-6 sm:py-4">
-                        Date Expires
-                      </div>
-                      <div className="px-4 py-3 text-sm sm:px-6 sm:py-4">
-                        {dateExpiresText}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
             </div>
           </div>
         </div>
@@ -908,7 +904,7 @@ export function Stats(): React.ReactElement {
         <div className="w-full">
           <div className="rounded-lg border border-border">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-              <h3 className="m-0 text-base font-semibold">Statistics</h3>
+              <h2 className="m-0 text-base font-semibold">Statistics</h2>
               <div className="flex max-w-full items-center gap-2 overflow-x-auto">
                 <ButtonGroup className="shrink-0">
                   <Select

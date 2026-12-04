@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { CalendarIcon, SendHorizontalIcon, XIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { createLink } from '@/Features/Links/Api';
@@ -70,6 +70,9 @@ export default function CreateLinkDrawer({
 
   const [linkTitle, setLinkTitle] = useState('');
   const [longUrl, setLongUrl] = useState('');
+  const urlInput = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const [missingUrl, setMissingUrl] = useState(false);
   const [alias, setAlias] = useState('');
   const [domain, setDomain] = useState('');
   const [expirationDate, setExpirationDate] = useState<Date | undefined>(
@@ -116,6 +119,7 @@ export default function CreateLinkDrawer({
   const resetForm = () => {
     setLinkTitle('');
     setLongUrl('');
+    setMissingUrl(false);
     setAlias('');
     setDomain('');
     setExpirationDate(undefined);
@@ -127,7 +131,8 @@ export default function CreateLinkDrawer({
   const onCreateLink = async (): Promise<void> => {
     if (aliasError) return;
     if (!isCreatingTrackingPixel && !normalizedUrl) {
-      toast.error('Please enter a URL');
+      setMissingUrl(true);
+      urlInput.current?.focus();
       return;
     }
 
@@ -196,7 +201,23 @@ export default function CreateLinkDrawer({
 
   return (
     <Sheet open={visible} onOpenChange={(open) => !open && onCancel()}>
-      <SheetContent className="w-full sm:max-w-[720px]" showCloseButton={false}>
+      <SheetContent
+        className="w-full overflow-y-auto overscroll-contain sm:max-w-[720px]"
+        showCloseButton={false}
+        onOpenAutoFocus={() => {
+          opener.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+          setMissingUrl(false);
+        }}
+        onCloseAutoFocus={(event) => {
+          if (opener.current?.isConnected) {
+            event.preventDefault();
+            opener.current.focus();
+          }
+        }}
+      >
         <SheetHeader className="flex-row items-start justify-between gap-3 space-y-0 text-left">
           <div className="flex min-w-0 items-center gap-2">
             <SheetClose className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none disabled:pointer-events-none data-[state=open]:bg-secondary">
@@ -213,7 +234,7 @@ export default function CreateLinkDrawer({
           </div>
         </SheetHeader>
         <div className="mt-6 space-y-6">
-          <div className="space-y-2">
+          <div className="grid gap-2">
             <Label htmlFor="link-title">Name</Label>
             <Input
               id="link-title"
@@ -224,22 +245,31 @@ export default function CreateLinkDrawer({
           </div>
 
           {!isCreatingTrackingPixel && (
-            <div className="space-y-2">
+            <div className="grid gap-2">
               <Label htmlFor="link-url">Original URL</Label>
               <Input
                 id="link-url"
+                ref={urlInput}
                 placeholder="https://example.rutgers.edu"
                 value={longUrl}
-                aria-invalid={longUrlValidation.status === 'invalid'}
+                aria-invalid={
+                  missingUrl || longUrlValidation.status === 'invalid'
+                }
                 aria-describedby="link-url-validation"
                 className={
                   longUrlValidation.status === 'invalid'
                     ? 'border-destructive focus-visible:ring-destructive'
                     : undefined
                 }
-                onChange={(e) => setLongUrl(e.target.value)}
+                onChange={(e) => {
+                  setLongUrl(e.target.value);
+                  setMissingUrl(false);
+                }}
               />
               <div id="link-url-validation" aria-live="polite">
+                {missingUrl && (
+                  <p className="text-sm text-destructive">Please enter a URL</p>
+                )}
                 {longUrlValidation.status === 'validating' && (
                   <p className="text-sm text-muted-foreground">
                     Checking URL...
@@ -259,27 +289,33 @@ export default function CreateLinkDrawer({
           </p>
 
           {!isCreatingTrackingPixel && mayUseCustomAliases && (
-            <div className="space-y-2">
+            <div className="grid gap-2">
               <label
                 htmlFor="link-alias"
                 className="text-sm leading-none font-medium"
               >
                 New Shortened URL
               </label>
-              <div className="flex items-center rounded-md border border-input bg-background text-sm">
-                <span className="border-r border-input px-3 py-2 text-muted-foreground">
+              <div className="flex items-stretch rounded-md border border-input bg-background text-sm focus-within:ring-2 focus-within:ring-ring">
+                <span className="max-w-1/2 border-r border-input px-3 py-2 wrap-anywhere text-muted-foreground">
                   {window.location.host}/
                 </span>
                 <input
                   id="link-alias"
-                  className="flex-1 bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground"
-                  placeholder="If left blank, it will be randomized"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground"
                   value={alias}
                   aria-invalid={!!aliasError}
-                  aria-describedby="link-alias-validation"
+                  aria-describedby={
+                    aliasError
+                      ? 'link-alias-hint link-alias-validation'
+                      : 'link-alias-hint'
+                  }
                   onChange={(e) => setAlias(e.target.value)}
                 />
               </div>
+              <p id="link-alias-hint" className="text-sm text-muted-foreground">
+                Leave blank to generate a random alias.
+              </p>
               <p
                 id="link-alias-validation"
                 aria-live="polite"
@@ -290,12 +326,12 @@ export default function CreateLinkDrawer({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {!isCreatingTrackingPixel &&
               featureFlags.domains &&
               mayUseCustomAliases &&
               uniqueDomains.length > 0 && (
-                <div className="space-y-2">
+                <div className="grid gap-2">
                   <Label htmlFor="link-domain">Domain</Label>
                   <Select value={domain} onValueChange={setDomain}>
                     <SelectTrigger id="link-domain">
@@ -313,7 +349,7 @@ export default function CreateLinkDrawer({
               )}
 
             {featureFlags.trackingPixel && (
-              <div className="space-y-2">
+              <div className="grid gap-2">
                 <Label htmlFor="link-type-url">Link Type</Label>
                 <ButtonGroup className="w-full">
                   <Button
@@ -341,7 +377,7 @@ export default function CreateLinkDrawer({
             )}
 
             {isCreatingTrackingPixel && (
-              <div className="space-y-2">
+              <div className="grid gap-2">
                 <Label htmlFor="tracking-png">Image Type</Label>
                 <ButtonGroup className="w-full">
                   <Button
@@ -371,9 +407,9 @@ export default function CreateLinkDrawer({
             )}
 
             {!isCreatingTrackingPixel && (
-              <div className="space-y-2">
+              <div className="grid gap-2">
                 <Label htmlFor="link-expiration">Expiration time</Label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button

@@ -116,7 +116,7 @@ export function LinkTextFilterPopover({
         align="start"
         sideOffset={6}
         aria-label="Link search filters"
-        className="w-[var(--radix-popover-trigger-width)] min-w-[20rem] p-3"
+        className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-1rem)] min-w-[min(20rem,calc(100vw-1rem))] p-3"
       >
         <div className="space-y-2">
           {filterKeys.map((key) => {
@@ -280,7 +280,7 @@ export function LinkSortControls({
           variant="outline"
           aria-label={`Sort order: ${sortOrder}`}
           onClick={onOrderChange}
-          className={`h-9 w-[138px] cursor-pointer ${controlClass}`}
+          className={`h-9 cursor-pointer sm:w-[138px] ${controlClass}`}
         >
           {sortOrder === 'ascending' ? <ArrowUpIcon /> : <ArrowDownIcon />}
           {sortOrder.charAt(0).toUpperCase() + sortOrder.slice(1)}

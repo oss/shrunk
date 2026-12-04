@@ -112,7 +112,8 @@ export default function ChangeLogPage() {
   };
 
   return (
-    <PageShell className="space-y-8 py-0 pb-4">
+    <PageShell className="space-y-6 px-0 py-0 pb-4 wrap-anywhere sm:px-6">
+      <h1 className="app-page-heading">Release Notes</h1>
       <div
         role="group"
         aria-label="Filter releases by product"
@@ -184,7 +185,7 @@ export default function ChangeLogPage() {
                 key={`${release.major}.${release.minor}.${release.patch}`}
                 className="space-y-2"
               >
-                <h2 className="app-page-heading">
+                <h2 className="text-2xl font-bold sm:text-3xl">
                   {release.major}.{release.minor}.{release.patch}
                 </h2>
                 <p className="text-muted-foreground">{release.description}</p>

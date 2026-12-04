@@ -29,7 +29,6 @@ import { Input } from '@/Shared/ui/input';
 import { Label } from '@/Shared/ui/label';
 import { Checkbox } from '@/Shared/ui/checkbox';
 import { Badge } from '@/Shared/ui/badge';
-import { Alert, AlertDescription, AlertTitle } from '@/Shared/ui/alert';
 import useDebounce from '@/Shared/Hooks/useDebounce';
 import {
   Select,
@@ -68,6 +67,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from '@/Shared/ui/alert-dialog';
 import {
   Tooltip,
@@ -318,16 +318,16 @@ export default function MyOrganizations(): React.ReactElement {
   const [query, setQuery] = useState<OrgSearchQuery>(DEFAULT_QUERY);
   const [searchInput, setSearchInput] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [showAssociatedUrlsAlert, setShowAssociatedUrlsAlert] = useState(false);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newOrgName, setNewOrgName] = useState('');
   const [isCreatingOrg, setIsCreatingOrg] = useState(false);
   const [createNameError, setCreateNameError] = useState<string | null>(null);
 
-  const [deleteConfirmOrgId, setDeleteConfirmOrgId] = useState<string | null>(
-    null,
-  );
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    hasLinks: boolean;
+  } | null>(null);
 
   const isAdmin = userPrivileges.has('admin');
   const mayCreateOrg =
@@ -423,33 +423,25 @@ export default function MyOrganizations(): React.ReactElement {
     await refreshOrgs();
   };
 
-  const onCheckUrls = async (id: string): Promise<boolean> => {
-    return await hasAssociatedUrls(id);
-  };
-
   const handleDeleteClick = async (orgId: string) => {
+    let hasLinks = false;
     try {
-      const res = await onCheckUrls(orgId);
-      if (res) {
-        setShowAssociatedUrlsAlert(true);
-      }
+      hasLinks = await hasAssociatedUrls(orgId);
     } catch {
       toast.error('Failed to search for associated urls');
     }
-    setDeleteConfirmOrgId(orgId);
+    setDeleteTarget({ id: orgId, hasLinks });
   };
 
   const handleDeleteConfirm = async () => {
-    const orgId = deleteConfirmOrgId;
-    if (!orgId) return;
+    if (!deleteTarget) return;
     try {
-      await onDeleteOrg(orgId);
+      await onDeleteOrg(deleteTarget.id);
       toast.success('Organization deleted successfully');
     } catch {
       toast.error('Failed to delete organization');
     }
-    setShowAssociatedUrlsAlert(false);
-    setDeleteConfirmOrgId(null);
+    setDeleteTarget(null);
   };
 
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -460,7 +452,7 @@ export default function MyOrganizations(): React.ReactElement {
     <TooltipProvider>
       <div className="min-h-[calc(100dvh-var(--app-header-height,0px))] space-y-5 bg-background pb-7">
         <div className="flex items-center justify-between">
-          <h1 className="m-0 text-4xl leading-none font-bold tracking-normal text-foreground">
+          <h1 className="m-0 min-w-0 text-3xl leading-tight font-bold tracking-normal wrap-anywhere text-foreground sm:text-4xl">
             <span className="inline bg-background text-foreground">
               My Organizations
             </span>
@@ -499,10 +491,10 @@ export default function MyOrganizations(): React.ReactElement {
           >
             <FilterIcon />
           </Button>
-          <div className="flex flex-1">
+          <div className="flex min-w-0 flex-1">
             <Input
               aria-label="Search organizations"
-              placeholder="Search organizations..."
+              placeholder="Search..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               onKeyDown={(e) => {
@@ -557,54 +549,32 @@ export default function MyOrganizations(): React.ReactElement {
           </div>
 
           <div className="min-w-0 flex-1">
-            {showAssociatedUrlsAlert && (
-              <Alert className="mb-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <AlertTitle>
-                      Warning! Links found to be associated with organization
-                    </AlertTitle>
-                    <AlertDescription>
-                      Deleting this organization may affect linked resources.
-                    </AlertDescription>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowAssociatedUrlsAlert(false)}
-                  >
-                    Dismiss
-                  </Button>
-                </div>
-              </Alert>
-            )}
-
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader className="bg-muted">
                   <TableRow className="border-b border-border hover:bg-transparent">
-                    <TableHead className="h-16 border-r border-border px-5 text-base font-bold text-foreground">
+                    <TableHead className="h-12 min-w-36 border-r border-border px-2 text-base font-bold text-foreground sm:h-16 sm:min-w-0 sm:px-5">
                       Name
                     </TableHead>
-                    <TableHead className="h-16 border-r border-border px-5 text-base font-bold text-foreground">
+                    <TableHead className="h-12 border-r border-border px-2 text-base font-bold text-foreground sm:h-16 sm:px-5">
                       Role
                     </TableHead>
                     {lastActiveColumn === 'timeCreated' && (
-                      <TableHead className="h-16 border-r border-border px-5 text-base font-bold text-foreground">
+                      <TableHead className="h-12 border-r border-border px-2 text-base font-bold text-foreground sm:h-16 sm:px-5">
                         Time Created
                       </TableHead>
                     )}
                     {lastActiveColumn === 'memberCount' && (
-                      <TableHead className="h-16 border-r border-border px-5 text-base font-bold text-foreground">
+                      <TableHead className="h-12 border-r border-border px-2 text-base font-bold text-foreground sm:h-16 sm:px-5">
                         Members
                       </TableHead>
                     )}
                     {lastActiveColumn === 'dateAdded' && (
-                      <TableHead className="h-16 border-r border-border px-5 text-base font-bold text-foreground">
+                      <TableHead className="h-12 border-r border-border px-2 text-base font-bold text-foreground sm:h-16 sm:px-5">
                         Date Added
                       </TableHead>
                     )}
-                    <TableHead className="h-16 px-5 text-right text-base font-bold text-foreground">
+                    <TableHead className="h-12 px-2 text-right text-base font-bold text-foreground sm:h-16 sm:px-5">
                       Actions
                     </TableHead>
                   </TableRow>
@@ -616,7 +586,19 @@ export default function MyOrganizations(): React.ReactElement {
                         colSpan={4}
                         className="h-24 text-center text-destructive"
                       >
-                        Unable to load organizations. Please try again.
+                        <div className="flex flex-col items-center gap-2">
+                          <span role="status">
+                            Unable to load organizations.
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={refreshOrgs}
+                            disabled={organizationsQuery.isFetching}
+                          >
+                            Retry
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ) : memberNetidError ? (
@@ -631,16 +613,16 @@ export default function MyOrganizations(): React.ReactElement {
                   ) : orgs === null ? (
                     Array.from({ length: 5 }).map((_, i) => (
                       <TableRow key={i} className="h-[74px] border-border">
-                        <TableCell className="px-5">
+                        <TableCell className="px-2 sm:px-5">
                           <div className="h-4 w-32 animate-pulse rounded bg-muted" />
                         </TableCell>
-                        <TableCell className="px-5">
+                        <TableCell className="px-2 sm:px-5">
                           <div className="h-4 w-16 animate-pulse rounded bg-muted" />
                         </TableCell>
-                        <TableCell className="px-5">
+                        <TableCell className="px-2 sm:px-5">
                           <div className="h-4 w-24 animate-pulse rounded bg-muted" />
                         </TableCell>
-                        <TableCell className="px-5 text-right">
+                        <TableCell className="px-2 text-right sm:px-5">
                           <div className="ml-auto h-4 w-16 animate-pulse rounded bg-muted" />
                         </TableCell>
                       </TableRow>
@@ -660,38 +642,43 @@ export default function MyOrganizations(): React.ReactElement {
                         key={org.id}
                         className="h-[74px] border-border hover:bg-muted/30"
                       >
-                        <TableCell className="px-5 text-base font-semibold text-foreground">
+                        <TableCell className="px-2 text-base font-semibold text-foreground sm:px-5">
                           <div className="flex items-center gap-2">
-                            <span>{org.name}</span>
+                            <Link
+                              className="wrap-anywhere underline underline-offset-2"
+                              to={`/app/orgs/${org.id}`}
+                            >
+                              {org.name}
+                            </Link>
                             {org.deleted && (
                               <Badge variant="destructive">Deleted</Badge>
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="px-5 text-base font-semibold text-foreground/85">
+                        <TableCell className="px-2 text-base font-semibold text-foreground/85 sm:px-5">
                           {org.role ? orgRoleFormat[org.role] : 'None'}
                         </TableCell>
                         {lastActiveColumn === 'timeCreated' && (
-                          <TableCell className="px-5 text-base font-semibold text-foreground/85">
+                          <TableCell className="px-2 text-base font-semibold text-foreground/85 sm:px-5">
                             {org.timeCreated
                               ? dayjs(org.timeCreated).format('MMM D, YYYY')
                               : '-'}
                           </TableCell>
                         )}
                         {lastActiveColumn === 'memberCount' && (
-                          <TableCell className="px-5 text-base font-semibold text-foreground/85">
+                          <TableCell className="px-2 text-base font-semibold text-foreground/85 sm:px-5">
                             {org.memberCount || 0}
                           </TableCell>
                         )}
                         {lastActiveColumn === 'dateAdded' && (
-                          <TableCell className="px-5 text-base font-semibold text-foreground/85">
+                          <TableCell className="px-2 text-base font-semibold text-foreground/85 sm:px-5">
                             {org.dateAdded
                               ? dayjs(org.dateAdded).format('MMM D, YYYY')
                               : '-'}
                           </TableCell>
                         )}
-                        <TableCell className="px-5 text-right">
-                          <div className="flex justify-end gap-4">
+                        <TableCell className="px-2 text-right sm:px-5">
+                          <div className="flex justify-end gap-1 sm:gap-4">
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Link
@@ -706,37 +693,42 @@ export default function MyOrganizations(): React.ReactElement {
                             </Tooltip>
                             {isAdmin && (
                               <AlertDialog
-                                open={deleteConfirmOrgId === org.id}
+                                open={deleteTarget?.id === org.id}
                                 onOpenChange={(open) => {
-                                  if (!open) setDeleteConfirmOrgId(null);
+                                  if (!open) setDeleteTarget(null);
                                 }}
                               >
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Delete ${org.name}`}
-                                  className="h-8 w-8 text-primary hover:bg-primary/10 hover:text-primary"
-                                  disabled={org.deleted}
-                                  onClick={() => handleDeleteClick(org.id)}
-                                >
-                                  <TrashIcon className="size-4" />
-                                </Button>
+                                <AlertDialogTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`Delete ${org.name}`}
+                                    className="h-8 w-8 text-primary hover:bg-primary/10 hover:text-primary"
+                                    disabled={org.deleted}
+                                    onClick={() => handleDeleteClick(org.id)}
+                                  >
+                                    <TrashIcon className="size-4" />
+                                  </Button>
+                                </AlertDialogTrigger>
                                 <AlertDialogContent>
                                   <AlertDialogHeader>
-                                    <AlertDialogTitle>
-                                      Are you sure you want to delete this
-                                      organization?
+                                    <AlertDialogTitle className="wrap-anywhere">
+                                      Delete {org.name}?
                                     </AlertDialogTitle>
                                     <AlertDialogDescription>
+                                      {deleteTarget?.hasLinks &&
+                                        'Deleting this organization may affect its associated links. '}
                                       This action cannot be undone.
                                     </AlertDialogDescription>
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
-                                    <AlertDialogCancel>No</AlertDialogCancel>
+                                    <AlertDialogCancel>
+                                      Cancel
+                                    </AlertDialogCancel>
                                     <AlertDialogAction
                                       onClick={handleDeleteConfirm}
                                     >
-                                      Yes
+                                      Delete
                                     </AlertDialogAction>
                                   </AlertDialogFooter>
                                 </AlertDialogContent>
@@ -751,7 +743,7 @@ export default function MyOrganizations(): React.ReactElement {
               </Table>
             </div>
 
-            <div className="mt-5 flex items-center justify-center gap-5">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 sm:gap-5">
               <Button
                 variant="ghost"
                 size="icon"

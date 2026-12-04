@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FilterIcon } from 'lucide-react';
 import { OrganizationLink } from '@/Features/Organizations/Types';
 import BulkLinkActions from '@/Features/Links/BulkLinkActions';
@@ -33,6 +33,7 @@ const CompactLinkTable = ({
   const [transferTarget, setTransferTarget] = useState<OrganizationLink | null>(
     null,
   );
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<OrganizationLink | null>(
     null,
   );
@@ -114,7 +115,10 @@ const CompactLinkTable = ({
                 onToggleAll={togglePageSelection}
                 onSelect={setLinkSelected}
                 onTransfer={setTransferTarget}
-                onDelete={setDeleteTarget}
+                onDelete={(link, trigger) => {
+                  deleteTrigger.current = trigger;
+                  setDeleteTarget(link);
+                }}
               />
               <PaginationControls
                 currentPage={currentPage}
@@ -131,6 +135,7 @@ const CompactLinkTable = ({
             <OrganizationLinkDialogs
               transferLink={transferTarget}
               deleteLink={deleteTarget}
+              deleteTrigger={deleteTrigger}
               onCloseTransfer={() => setTransferTarget(null)}
               onCloseDelete={() => setDeleteTarget(null)}
               onTransfer={async (owner) => {

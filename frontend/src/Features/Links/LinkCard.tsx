@@ -73,7 +73,7 @@ export default function LinkCard({
 
   return (
     <Card className="shrink-0 overflow-hidden rounded-md border-border bg-card shadow-none">
-      <CardHeader className="flex-row items-center justify-between px-5 pt-5 pb-3">
+      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           {onCheckedChange ? (
             <Checkbox
@@ -82,15 +82,18 @@ export default function LinkCard({
               onCheckedChange={(value) => {
                 onCheckedChange(linkInfo, value === true);
               }}
-              className="mb-2 cursor-pointer"
+              className="shrink-0 cursor-pointer"
             />
           ) : null}
-          <CardTitle className="truncate pb-2 text-foreground">
+          <CardTitle
+            title={linkInfo.title}
+            className="line-clamp-2 leading-snug wrap-anywhere text-foreground"
+          >
             {linkInfo.title}
           </CardTitle>
         </div>
         <TooltipProvider>
-          <div className="flex gap-1">
+          <div className="flex shrink-0 gap-1">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -139,14 +142,14 @@ export default function LinkCard({
         </TooltipProvider>
       </CardHeader>
       <Separator />
-      <CardContent className="px-7 py-7">
-        <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 xl:gap-8">
+      <CardContent className="px-4 py-4 sm:px-7 sm:py-6">
+        <dl className="grid gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 xl:gap-x-8">
           {descriptionRows.map((row) => (
             <div key={row.label} className="flex min-w-0 gap-3">
               <dt className="min-w-0 text-base font-semibold text-muted-foreground xl:text-sm">
                 {row.label}
               </dt>
-              <dd className="min-w-0 flex-1 bg-card text-base text-card-foreground xl:text-sm">
+              <dd className="min-w-0 flex-1 bg-card text-base wrap-anywhere text-card-foreground xl:text-sm">
                 {row.value}
               </dd>
             </div>
@@ -154,13 +157,13 @@ export default function LinkCard({
         </dl>
       </CardContent>
       <Separator />
-      <CardFooter className="flex flex-col items-stretch gap-4 px-7 py-7 lg:flex-row lg:items-center lg:justify-between">
+      <CardFooter className="flex flex-col items-stretch gap-2 px-4 py-4 sm:px-7 sm:py-5 lg:flex-row lg:items-center lg:justify-between">
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="outline"
-                className="max-w-full cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
+                className="max-w-full min-w-0 shrink cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
                 onClick={onCopyAlias}
               >
                 <CopyIcon data-icon="inline-start" />
@@ -173,7 +176,7 @@ export default function LinkCard({
               </Button>
             </TooltipTrigger>
             <TooltipContent className="bg-black text-white dark:bg-white dark:text-black">
-              Copy to clipboard
+              Copy short URL
             </TooltipContent>
           </Tooltip>
           {!linkInfo.is_tracking_pixel_link && (
@@ -181,7 +184,7 @@ export default function LinkCard({
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
-                  className="max-w-full cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
+                  className="max-w-full min-w-0 shrink cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
                   onClick={onCopyOriginalLink}
                 >
                   <CopyIcon />
@@ -189,7 +192,7 @@ export default function LinkCard({
                 </Button>
               </TooltipTrigger>
               <TooltipContent className="bg-black text-white dark:bg-white dark:text-black">
-                Copy to clipboard
+                Copy destination URL
               </TooltipContent>
             </Tooltip>
           )}

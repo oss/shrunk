@@ -283,15 +283,15 @@ function ManageOrg(): React.ReactElement {
       <div className="-mx-6 min-h-[calc(100dvh-var(--app-header-height,0px))] bg-background px-6 pb-8 text-foreground">
         <div className="mx-auto max-w-[82rem]">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="app-page-heading text-foreground">
+            <h1 className="app-page-heading min-w-0 wrap-anywhere text-foreground">
               {organization.name}
             </h1>
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-1 sm:gap-2">
               {isAdmin && (
                 <Button
                   variant="outline"
                   aria-label="Collaborate with organization members"
-                  className="inline-flex items-center gap-2"
+                  className="inline-flex items-center gap-1.5 px-2 sm:gap-2 sm:px-4"
                   onClick={() => setShareModalVisible(true)}
                 >
                   <UsersIcon className="h-4 w-4" />
@@ -300,7 +300,7 @@ function ManageOrg(): React.ReactElement {
               )}
               <Button
                 aria-label="Create organization link"
-                className="inline-flex items-center gap-2"
+                className="inline-flex items-center gap-1.5 px-2 sm:gap-2 sm:px-4"
                 onClick={() => setShowCreateLinkDrawer(true)}
               >
                 <PlusCircleIcon className="h-4 w-4" />
@@ -355,7 +355,7 @@ function ManageOrg(): React.ReactElement {
           <Tabs
             value={activeTab}
             onValueChange={handleTabChange}
-            className="mt-8"
+            className="mt-5 sm:mt-8"
           >
             <TabsList>
               <TabsTrigger value="overview">
@@ -498,8 +498,8 @@ function ManageOrg(): React.ReactElement {
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
-                        <AlertDialogTitle>
-                          Are you sure you want to delete this organization?
+                        <AlertDialogTitle className="wrap-anywhere">
+                          Delete {organization.name}?
                         </AlertDialogTitle>
                         <AlertDialogDescription>
                           This action cannot be undone.
@@ -507,7 +507,7 @@ function ManageOrg(): React.ReactElement {
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel disabled={destructivePending}>
-                          No
+                          Cancel
                         </AlertDialogCancel>
                         <AlertDialogAction
                           disabled={destructivePending}
@@ -516,7 +516,7 @@ function ManageOrg(): React.ReactElement {
                             void onDeleteOrganization();
                           }}
                         >
-                          {destructivePending ? 'Deleting…' : 'Yes'}
+                          {destructivePending ? 'Deleting…' : 'Delete'}
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -58,6 +59,45 @@ const renderDrawer = (
 };
 
 describe('CreateLinkDrawer', () => {
+  it('returns keyboard focus to the invoking button on Escape', async () => {
+    mockedUseFeatureFlags.mockReturnValue({
+      devLogins: false,
+      trackingPixel: false,
+      domains: false,
+      googleSafeBrowsing: false,
+    });
+    function Launcher() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Create link</button>
+          <CreateLinkDrawer
+            title="Create link"
+            visible={open}
+            onCancel={() => setOpen(false)}
+            userPrivileges={new Set()}
+            userOrgs={[]}
+            onFinish={vi.fn()}
+          />
+        </>
+      );
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Launcher />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'Create link' });
+    await user.tab();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('submits a plain link with the entered URL, calling createLink and onFinish', async () => {
     mockedUseFeatureFlags.mockReturnValue({
       devLogins: false,
@@ -74,6 +114,13 @@ describe('CreateLinkDrawer', () => {
     const user = userEvent.setup();
 
     renderDrawer({ onFinish });
+
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    const destination = screen.getByLabelText('Original URL');
+    expect(destination).toHaveFocus();
+    expect(destination).toHaveAttribute('aria-invalid', 'true');
+    expect(destination).toHaveAccessibleDescription('Please enter a URL');
+    expect(mockedCreateLink).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText('Original URL'), {
       target: { value: '  https://example.com  ' },
@@ -121,7 +168,13 @@ describe('CreateLinkDrawer', () => {
       target: { value: 'https://example.com' },
     });
     const aliasInput = screen.getByLabelText('New Shortened URL');
+    expect(aliasInput).toHaveAccessibleDescription(
+      'Leave blank to generate a random alias.',
+    );
     await user.type(aliasInput, 'abc');
+    expect(aliasInput).toHaveAccessibleDescription(
+      /Leave blank to generate a random alias.*Custom aliases must be at least 5 characters/,
+    );
     expect(aliasInput).toHaveAttribute('aria-invalid', 'true');
     expect(
       screen.getByText('Custom aliases must be at least 5 characters.'),

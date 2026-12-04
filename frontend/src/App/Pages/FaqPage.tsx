@@ -95,7 +95,7 @@ function AccessMatrix() {
 
 function FaqAnswer({ children }: { children: ReactNode }) {
   return (
-    <div className="text-[1.05rem] leading-8 text-foreground [&_a]:text-primary [&_a]:underline [&_a]:decoration-primary [&_a]:underline-offset-2 dark:[&_a]:text-foreground dark:[&_a:hover]:text-foreground [&_b]:font-semibold [&_b]:text-foreground">
+    <div className="max-w-prose text-base leading-relaxed text-foreground has-[table]:max-w-none [&_a]:text-primary [&_a]:underline [&_a]:decoration-primary [&_a]:underline-offset-2 dark:[&_a]:text-foreground dark:[&_a:hover]:text-foreground [&_b]:font-semibold [&_b]:text-foreground">
       {children}
     </div>
   );
@@ -145,8 +145,8 @@ export default function Faq(): React.JSX.Element {
   return (
     <div className="-mx-6 min-h-[calc(100dvh-var(--app-header-height,0px))] bg-background px-6 pb-8 text-foreground">
       <div className="mx-auto max-w-[82rem]">
-        <div className="space-y-7">
-          <h1 className="m-0 text-4xl leading-none font-bold tracking-normal text-foreground">
+        <div className="flex flex-col gap-5 sm:gap-6">
+          <h1 className="m-0 text-3xl leading-tight font-bold tracking-normal text-foreground sm:text-4xl">
             <span className="inline bg-background text-foreground">
               Frequently Asked Questions
             </span>

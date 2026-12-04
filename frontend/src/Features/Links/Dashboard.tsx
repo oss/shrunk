@@ -184,7 +184,7 @@ export default function Dashboard({ mockData, demo }: Props) {
       return undefined;
     }
 
-    const rootMargin = window.matchMedia('(min-width: 1024px)').matches
+    const rootMargin = window.matchMedia('(min-width: 1280px)').matches
       ? '600px 0px'
       : '250px 0px';
 
@@ -239,7 +239,7 @@ export default function Dashboard({ mockData, demo }: Props) {
   }, []);
 
   return (
-    <div className="flex min-h-0 flex-col bg-background text-foreground">
+    <div className="flex min-h-0 min-w-0 flex-col bg-background text-foreground">
       <section
         ref={contextHeaderRef}
         className="sticky top-[var(--app-header-height,0px)] z-30 shrink-0 bg-background pt-5"
@@ -252,7 +252,7 @@ export default function Dashboard({ mockData, demo }: Props) {
           <span className="text-foreground">URL Shortener</span>
         </nav>
 
-        <section className="hidden pt-6 pb-4 lg:block">
+        <section className="hidden pt-6 pb-4 xl:block">
           <div className="flex items-center justify-between">
             <h1 className="m-0 text-4xl leading-none font-bold tracking-normal">
               URL Shortener
@@ -269,8 +269,8 @@ export default function Dashboard({ mockData, demo }: Props) {
           </div>
         </section>
 
-        <section className="flex flex-col gap-4 pt-6 pb-4 lg:hidden">
-          <h2 className="m-0 text-3xl font-bold">URL Shortener</h2>
+        <section className="flex flex-col gap-4 pt-6 pb-4 xl:hidden">
+          <h1 className="m-0 text-3xl font-bold">URL Shortener</h1>
           <div className="flex justify-between gap-2">
             <Button
               variant="outline"
@@ -294,9 +294,9 @@ export default function Dashboard({ mockData, demo }: Props) {
         </section>
       </section>
 
-      <div className="flex min-h-0 flex-1 bg-background">
-        <div className="flex min-h-0 flex-1 bg-background lg:gap-5">
-          <aside className="hidden min-h-0 pr-4 lg:block lg:w-[390px] lg:shrink-0">
+      <div className="flex min-h-0 min-w-0 flex-1 bg-background">
+        <div className="flex min-h-0 min-w-0 flex-1 bg-background xl:gap-5">
+          <aside className="hidden min-h-0 pr-4 xl:block xl:w-[390px] xl:shrink-0">
             <section className="sticky top-[calc(var(--app-header-height,80px)+var(--dashboard-context-height,0px)+1rem)] max-h-[calc(100dvh-var(--app-header-height,80px)-var(--dashboard-context-height,0px)-2rem)] [scrollbar-color:hsl(var(--muted-foreground))_hsl(var(--muted))] overflow-y-auto pr-1">
               <DashboardSearch
                 query={query}
@@ -309,7 +309,7 @@ export default function Dashboard({ mockData, demo }: Props) {
             </section>
           </aside>
 
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
             <section className="min-h-0 min-w-0 flex-1 pr-1">
               {linksQuery.isError && linkInfo === null ? (
                 <div className="flex min-h-full flex-col items-center justify-center gap-2 py-6 text-center text-sm text-destructive">
@@ -376,7 +376,7 @@ export default function Dashboard({ mockData, demo }: Props) {
                 </div>
               )}
             </section>
-          </main>
+          </div>
         </div>
       </div>
 
@@ -393,7 +393,10 @@ export default function Dashboard({ mockData, demo }: Props) {
       />
 
       <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
-        <SheetContent side="left" className="bg-background">
+        <SheetContent
+          side="left"
+          className="w-full max-w-sm overflow-y-auto overscroll-contain bg-background"
+        >
           <SheetHeader>
             <SheetTitle>Filters</SheetTitle>
           </SheetHeader>

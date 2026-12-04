@@ -46,6 +46,8 @@ export function Routes() {
   if (
     netid === '' &&
     pathname !== '/app/login' &&
+    pathname !== '/app/faq' &&
+    !/^\/app\/tickets(?:\/[^/]+)?\/?$/.test(pathname) &&
     (pathname === '/app' || pathname.startsWith('/app/'))
   ) {
     return <Navigate to="/app/login" replace />;
@@ -77,13 +79,32 @@ export function Routes() {
         />
         <Route path="/app/api-reference" element={<ApiReference />} />
         <Route
+          path="/app/tickets/:id?"
+          element={
+            <ErrorPage
+              title="The Help Desk has retired"
+              description="Find help with Rutgers Go in the frequently asked questions."
+              action={{ to: '/app/faq', label: 'Visit FAQ' }}
+            />
+          }
+        />
+        <Route
+          path="/:alias"
+          element={
+            <ErrorPage
+              title="Short link not found"
+              description="Check that you copied the entire short link, or ask its owner for a new one."
+              action={{ to: '/app/dash', label: 'Go to dashboard' }}
+            />
+          }
+        />
+        <Route
           path="*"
           element={
             <ErrorPage
-              title="Ooops!"
-              description="
-                    The page you are looking for is not found, are you sure you typed
-                    the URL correctly?"
+              title="Page not found"
+              description="Check the address or return to your dashboard."
+              action={{ to: '/app/dash', label: 'Go to dashboard' }}
             />
           }
         />

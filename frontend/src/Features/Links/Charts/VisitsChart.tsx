@@ -10,7 +10,6 @@ import dayjs from 'dayjs';
 import { CalendarIcon } from 'lucide-react';
 import { VisitDatum, VisitDateRange, VisitStats } from '@/Features/Links/Types';
 import { Button } from '@/Shared/ui/button';
-import { ButtonGroup } from '@/Shared/ui/button-group';
 import { Calendar } from '@/Shared/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/Shared/ui/popover';
 
@@ -88,28 +87,36 @@ const VisitsChart: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <ButtonGroup className="max-w-full flex-wrap">
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label="Preset date ranges"
+          className="grid w-full grid-cols-2 gap-1 sm:flex sm:w-auto sm:flex-wrap"
+        >
           {presets.map((p) => (
             <Button
               key={p.label}
               type="button"
               variant="outline"
               aria-label={`Set date range to ${p.label}`}
-              className="px-3 py-1 text-sm"
+              className="h-auto min-h-9 px-2 py-1 text-sm leading-tight whitespace-normal sm:px-3"
               onClick={() => handlePreset(p.days)}
             >
               {p.label}
             </Button>
           ))}
-        </ButtonGroup>
-        <div className="h-5 w-px bg-border" />
+        </div>
+        <div
+          aria-hidden="true"
+          className="hidden h-5 w-px bg-border sm:block"
+        />
         <Popover>
           <PopoverTrigger asChild>
             <Button
               type="button"
               variant="outline"
-              className="h-9 min-w-[9.5rem] justify-start px-3 text-left text-sm font-normal"
+              aria-description="Start date"
+              className="h-9 min-w-0 justify-start px-2 text-left text-sm font-normal sm:min-w-[9.5rem] sm:px-3"
             >
               <CalendarIcon className="size-4" />
               {dayjs(startDate).format('YYYY-MM-DD')}
@@ -135,7 +142,8 @@ const VisitsChart: React.FC<Props> = ({
             <Button
               type="button"
               variant="outline"
-              className="h-9 min-w-[9.5rem] justify-start px-3 text-left text-sm font-normal"
+              aria-description="End date"
+              className="h-9 min-w-0 justify-start px-2 text-left text-sm font-normal sm:min-w-[9.5rem] sm:px-3"
             >
               <CalendarIcon className="size-4" />
               {dayjs(endDate).format('YYYY-MM-DD')}

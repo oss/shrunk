@@ -4,7 +4,7 @@
     "minor": 3,
     "patch": 0,
     "projectDirector": "ah1371",
-    "date": "TODO",
+    "date": "Unreleased",
     "description": "New features, accessibility improvements, and bug fixes following the 3.3.0 release.",
     "categories": {
       "features": [
@@ -350,7 +350,7 @@
     "minor": 2,
     "patch": 1,
     "projectDirector": "ah1371",
-    "date": "TODO",
+    "date": "5-4-2026",
     "description": "Bug fixes and improvements following the 3.2.0 release.",
     "categories": {
       "features": [],
@@ -395,7 +395,7 @@
     "minor": 2,
     "patch": 0,
     "projectDirector": "ah1371",
-    "date": "TODO",
+    "date": "3-20-2026",
     "description": "Updates to the UI, modernization of frontend infrastructure and updates to our user management system.",
     "categories": {
       "features": [
@@ -594,7 +594,7 @@
     "minor": 1,
     "patch": 1,
     "projectDirector": "ah1371",
-    "date": "TODO",
+    "date": "10-2-2025",
     "description": "A small patch to fix some bugs from the last release.",
     "categories": {
       "features": [
@@ -640,7 +640,7 @@
     "minor": 1,
     "patch": 0,
     "projectDirector": "ah1371",
-    "date": "TODO",
+    "date": "9-25-2025",
     "description": "The new public API for faculty developers, real-time notifications, continued codebase cleanup, testing suite update and organization page updates.",
     "categories": {
       "features": [

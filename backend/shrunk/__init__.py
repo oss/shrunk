@@ -592,7 +592,9 @@ def create_app(**_kwargs: Any) -> Flask:
         custom_domain_alias = None
         request_domain = full_domain.split(".")[0] if full_domain else ""
 
-        if request_domain.startswith("localhost"):
+        if full_domain.partition(":")[0].lower().rstrip(".") == "go-uat.rutgers.edu":
+            request_domain = "go"
+        elif request_domain.startswith("localhost"):
             request_domain = "localhost"
         if not is_tracking_pixel_link and request_domain not in {
             "localhost",

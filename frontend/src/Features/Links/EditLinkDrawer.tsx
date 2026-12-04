@@ -213,10 +213,10 @@ export const EditLinkDrawer: React.FC<Props> = ({
         }}
       >
         <SheetContent
-          className="w-full sm:max-w-[720px]"
+          className="w-full overflow-y-auto overscroll-contain sm:max-w-[720px]"
           showCloseButton={false}
         >
-          <SheetHeader className="flex-row items-start justify-between gap-3 space-y-0 text-left">
+          <SheetHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0 text-left">
             <div className="flex min-w-0 items-center gap-2">
               <SheetClose
                 disabled={isPending}
@@ -236,7 +236,8 @@ export const EditLinkDrawer: React.FC<Props> = ({
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button
-                    variant="destructive"
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
                     disabled={isDeleted || isExpired || isPending}
                   >
                     <TrashIcon />
@@ -245,17 +246,18 @@ export const EditLinkDrawer: React.FC<Props> = ({
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      Are you sure you want to delete this link?
-                    </AlertDialogTitle>
+                    <AlertDialogTitle>Delete this link?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This action cannot be undone.
+                      Deleting {linkInfo.alias} cannot be undone.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>No</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleDelete}>
-                      Yes
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      onClick={handleDelete}
+                    >
+                      Delete
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
@@ -275,8 +277,8 @@ export const EditLinkDrawer: React.FC<Props> = ({
             </div>
           </SheetHeader>
           <div className="mt-6 space-y-6">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid gap-2">
                 <Label htmlFor="edit-title">Title</Label>
                 <Input
                   id="edit-title"
@@ -284,7 +286,7 @@ export const EditLinkDrawer: React.FC<Props> = ({
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </div>
-              <div className="space-y-2">
+              <div className="grid gap-2">
                 <Label htmlFor="edit-alias">Alias</Label>
                 <Input
                   id="edit-alias"
@@ -300,7 +302,7 @@ export const EditLinkDrawer: React.FC<Props> = ({
             </div>
 
             {!isTrackingPixelLink && (
-              <div className="space-y-2">
+              <div className="grid gap-2">
                 <Label htmlFor="edit-url">Long URL</Label>
                 <Input
                   id="edit-url"
@@ -329,8 +331,8 @@ export const EditLinkDrawer: React.FC<Props> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid gap-2">
                 <Label htmlFor="edit-owner">Owner</Label>
                 {mayEditOwner ? (
                   <Input
@@ -357,9 +359,9 @@ export const EditLinkDrawer: React.FC<Props> = ({
                 )}
               </div>
               {!isTrackingPixelLink && (
-                <div className="space-y-2">
+                <div className="grid gap-2">
                   <Label htmlFor="edit-expiration">Expiration time</Label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Popover>
                       <PopoverTrigger asChild>
                         <Button

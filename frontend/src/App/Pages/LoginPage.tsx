@@ -117,7 +117,7 @@ export default function Login() {
   };
 
   return (
-    <PageShell className="space-y-10">
+    <PageShell className="space-y-10 px-0 sm:px-6">
       <section className="text-center">
         <div className="mx-auto max-w-5xl">
           <h1 className="m-0 text-4xl font-bold tracking-tighter text-balance sm:text-5xl md:text-6xl lg:text-7xl">

@@ -2033,3 +2033,22 @@ def test_revoking_one_block_keeps_other_applicable_blocks(
     with dev_login(client, "user"):
         assert client.get(f"/api/core/link/{link_id}").status_code == 200
         assert create_link(client, "After last unblock", url).status_code == 201
+
+
+def test_redirect_service_hosts_and_custom_domain(client: Client, app: Flask) -> None:
+    with dev_login(client, "admin"):
+        result = create_link(client, "Host regression", "https://example.com", alias="host-check")
+        assert result.status_code == 201
+    getattr(app, "client").db.urls.update_one({"alias": "host-check"}, {"$set": {"domain": "custom"}})
+    for host in (
+        "go-uat.rutgers.edu",
+        "GO-UAT.RUTGERS.EDU.:443",
+        "go.rutgers.edu",
+        "shrunk.rutgers.edu",
+        "custom.example.org",
+    ):
+        response = client.get("/host-check?qa=one", headers={"Host": host})
+        assert response.status_code == 302, host
+        assert response.headers["Location"] == "https://example.com?qa=one"
+    for host in ("different.example.org", "go-uat.example.org"):
+        assert client.get("/host-check", headers={"Host": host}).status_code == 404

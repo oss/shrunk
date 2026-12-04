@@ -11,11 +11,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/Shared/ui/alert-dialog';
-import { useState } from 'react';
+import { type RefObject, useState } from 'react';
 
 interface Props {
   transferLink: OrganizationLink | null;
   deleteLink: OrganizationLink | null;
+  deleteTrigger: RefObject<HTMLButtonElement | null>;
   onCloseTransfer: () => void;
   onCloseDelete: () => void;
   onTransfer: (owner: LinkSharedWith) => Promise<void>;
@@ -25,6 +26,7 @@ interface Props {
 export default function OrganizationLinkDialogs({
   transferLink,
   deleteLink,
+  deleteTrigger,
   onCloseTransfer,
   onCloseDelete,
   onTransfer,
@@ -63,10 +65,22 @@ export default function OrganizationLinkDialogs({
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            if (
+              deleteTrigger.current?.isConnected &&
+              !deleteTrigger.current.disabled
+            ) {
+              event.preventDefault();
+              deleteTrigger.current.focus();
+            }
+          }}
+        >
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Are you sure you want to delete this link?
+            <AlertDialogTitle className="wrap-anywhere">
+              {deleteLink?.title
+                ? `Delete ${deleteLink.title}?`
+                : 'Delete link?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
               This action cannot be undone.
@@ -78,7 +92,9 @@ export default function OrganizationLinkDialogs({
             </p>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletePending}>No</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletePending}>
+              Cancel
+            </AlertDialogCancel>
             <AlertDialogAction
               disabled={deletePending}
               onClick={(event) => {
@@ -86,7 +102,7 @@ export default function OrganizationLinkDialogs({
                 void handleDelete();
               }}
             >
-              {deletePending ? 'Deleting…' : 'Yes'}
+              {deletePending ? 'Deleting…' : 'Delete'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -13,7 +13,7 @@ const waitFor = (selector) => `wait for element ${selector} to be visible`;
 const loginActions = [
   waitFor('#pa11y-login-submit'),
   'click element #pa11y-login-submit',
-  waitFor("header button[aria-label='Open account menu']"),
+  waitFor("header button[aria-label='Open navigation menu']"),
 ];
 
 const openDashboardSearch = [

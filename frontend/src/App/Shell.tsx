@@ -14,6 +14,8 @@ import {
 import { Fragment, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import type { Link as ShortLink } from '@/Features/Links/Types';
 import Markdown from 'markdown-to-jsx';
 
 import { DarkModeContext } from '@/App/DarkModeContext';
@@ -77,6 +79,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const partToName: {
     [key: string]: { name: string; clickable: boolean; href?: string };
   } = {
+    login: { name: 'Sign in', clickable: false },
+    tickets: { name: 'Help Desk retired', clickable: false },
     dash: { name: 'URL Shortener', clickable: true },
     orgs: { name: 'My Organizations', clickable: true },
     admin: { name: 'Admin Dashboard', clickable: true },
@@ -87,6 +91,25 @@ export function Shell({ children }: { children: ReactNode }) {
     'api-reference': { name: 'API Reference', clickable: false },
   };
 
+  const [, , section, detail] = location.pathname.split('/');
+  const linkId = section === 'links' ? detail : undefined;
+  // Stats owns the request. Observe its cached alias for the page title and breadcrumb.
+  const { data: currentLink } = useQuery<ShortLink>({
+    queryKey: ['link', linkId],
+    enabled: false,
+  });
+  const detailLabel = linkId ? currentLink?.alias || 'Link details' : '';
+  const pageTitle =
+    detailLabel ||
+    (section === 'orgs' && detail
+      ? location.pathname.endsWith('/tokens')
+        ? 'Organization access tokens'
+        : 'Organization details'
+      : partToName[section]?.name) ||
+    'Page not found';
+  useEffect(() => {
+    document.title = pageTitle + ' | Rutgers Go';
+  }, [pageTitle]);
   const isApp = location.pathname.split('/').slice(1)[0] === 'app';
   const isDashboardRoute = location.pathname === '/app/dash';
   const isOrganizationsRoute = location.pathname === '/app/orgs';
@@ -283,19 +306,19 @@ export function Shell({ children }: { children: ReactNode }) {
       <header
         ref={appHeaderRef}
         className={cn(
-          'sticky top-0 z-50 flex h-20 items-center justify-between border-b px-6 text-primary-foreground',
+          'sticky top-0 z-50 flex h-20 items-center justify-between gap-2 border-b px-3 text-primary-foreground sm:px-6',
           'border-border bg-primary dark:bg-background',
         )}
       >
         <Link
           to={netid ? '/app/dash' : '/app/login'}
-          className="flex items-center leading-none"
+          className="flex min-w-0 items-center leading-none"
         >
           <img
             alt="Rutgers"
             src={rutgersLogo}
             srcSet={rutgersLogo}
-            className="block w-[205px]"
+            className="block w-[205px] max-w-full"
           />
         </Link>
         <div className="flex items-center gap-2">
@@ -304,11 +327,11 @@ export function Shell({ children }: { children: ReactNode }) {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  aria-label="Open account menu"
+                  aria-label="Open navigation menu"
                   className="cursor-pointer text-sm font-semibold text-primary-foreground/90 hover:bg-primary-foreground/10 hover:text-primary-foreground"
                   disabled={isLoading}
                 >
-                  {netid}
+                  Menu
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -382,12 +405,12 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <div className="grid flex-1 grid-cols-1 2xl:grid-cols-[150px_minmax(0,1fr)_150px]">
-        <aside className="hidden 2xl:block" />
+      <div className="mx-auto grid w-full max-w-[100rem] flex-1 grid-cols-1">
         <main
           id="main-content"
+          tabIndex={-1}
           className={cn(
-            'min-h-0 flex-1',
+            'min-h-0 min-w-0 flex-1',
             isDashboardRoute
               ? 'bg-background px-3 text-foreground sm:px-4 md:px-6'
               : isApiReferenceRoute
@@ -399,6 +422,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     : isDarkWorkspaceRoute
                       ? 'overflow-hidden bg-background px-3 text-foreground sm:px-4 md:px-6'
                       : 'px-6 pt-0 pb-6',
+            isFaqRoute && netid === '' && 'pt-6',
           )}
         >
           {netid !== '' && isApp && !isDashboardRoute && (
@@ -424,6 +448,10 @@ export function Shell({ children }: { children: ReactNode }) {
                       label = 'Home';
                       href = '/app/dash';
                       clickable = true;
+                    } else if (linkId && isLastItem) {
+                      label = detailLabel;
+                    } else if (section === 'tickets' && isLastItem) {
+                      label = 'Ticket';
                     } else if (part in partToName) {
                       label = partToName[part].name;
                       href =
@@ -437,7 +465,9 @@ export function Shell({ children }: { children: ReactNode }) {
                       <Fragment key={`${part}-${index}`}>
                         <BreadcrumbItem>
                           {isLastItem || !clickable ? (
-                            <BreadcrumbPage>{label}</BreadcrumbPage>
+                            <BreadcrumbPage className="wrap-anywhere">
+                              {label}
+                            </BreadcrumbPage>
                           ) : (
                             <BreadcrumbLink asChild>
                               <Link to={href}>{label}</Link>
@@ -455,11 +485,10 @@ export function Shell({ children }: { children: ReactNode }) {
 
           {children}
         </main>
-        <aside className="hidden 2xl:block" />
       </div>
 
       <footer className="flex justify-center bg-black p-6 text-center">
-        <p className="w-[70%] bg-black text-white">
+        <p className="w-full bg-black text-white sm:w-[70%]">
           Rutgers is an equal access/equal opportunity institution. Individuals
           with disabilities are encouraged to direct suggestions, comments, or
           complaints concerning any accessibility issues with Rutgers websites

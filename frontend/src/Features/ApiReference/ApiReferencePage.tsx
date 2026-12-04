@@ -23,10 +23,10 @@ export default function ApiReference() {
                 API Reference
               </span>
             </h1>
-            <h2 className="mt-4 text-[2.25rem] leading-tight font-bold tracking-normal text-foreground">
+            <h2 className="mt-4 text-2xl leading-tight font-bold tracking-normal text-foreground sm:text-[1.75rem]">
               Introduction
             </h2>
-            <p className="mt-4 max-w-[72rem] text-[1.02rem] leading-8 text-foreground">
+            <p className="mt-4 max-w-prose text-base leading-relaxed text-foreground">
               This API reference describes the APIs you can use to interact with
               Shrunk. If you have any questions, please email us{' '}
               <a
@@ -39,10 +39,10 @@ export default function ApiReference() {
               </a>
               .
             </p>
-            <h2 className="mt-6 text-[2.25rem] leading-tight font-bold tracking-normal text-foreground">
+            <h2 className="mt-6 text-2xl leading-tight font-bold tracking-normal text-foreground sm:text-[1.75rem]">
               Authentication
             </h2>
-            <p className="mt-4 max-w-[78rem] text-[1.02rem] leading-8 text-foreground">
+            <p className="mt-4 max-w-prose text-base leading-relaxed text-foreground">
               The Shrunk API uses API keys for authentication. Create, manage,
               and learn more about API keys in your{' '}
               <a
@@ -51,7 +51,7 @@ export default function ApiReference() {
                 target="_blank"
                 rel="noreferrer"
               >
-                organization managment page
+                organization management page
               </a>{' '}
               or the{' '}
               <a
@@ -64,13 +64,13 @@ export default function ApiReference() {
               </a>
               .
             </p>
-            <p className="mt-4 text-[1.02rem] leading-8 text-foreground">
+            <p className="mt-4 text-base leading-relaxed text-foreground">
               Authentication is performed via Bearer tokens.
             </p>
-            <CodeBlock className="mt-3 w-fit rounded-sm border border-border bg-muted px-2 py-1 text-[0.95rem] text-foreground">
+            <CodeBlock className="mt-3 w-fit max-w-full rounded-sm border border-border bg-muted px-2 py-1 text-[0.95rem] text-foreground">
               Authorization: Bearer SHRUNK_API_KEY
             </CodeBlock>
-            <p className="mt-5 text-[1.02rem] leading-8 text-foreground">
+            <p className="mt-5 text-base leading-relaxed text-foreground">
               API Base URL:
             </p>
             <a

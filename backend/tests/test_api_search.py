@@ -89,3 +89,30 @@ def test_search_deduplicates_before_pagination(client: Client) -> None:
         assert second_page.json["count"] == 2
         assert len(second_page.json["results"]) == 1
         assert first_page.json["results"][0]["_id"] != second_page.json["results"][0]["_id"]
+
+
+def test_title_sort_keeps_direction_across_pages(client: Client) -> None:
+    with dev_login(client, "admin"):
+        for title in ("U QA", "P QA", "P QA"):
+            assert create_link(client, title, "https://example.com").status_code == 201
+
+        for order, expected in (("ascending", ["P QA", "P QA", "U QA"]), ("descending", ["U QA", "P QA", "P QA"])):
+            rows = []
+            for skip in (0, 2):
+                response = client.post(
+                    "/api/core/search",
+                    json={
+                        "pagination": {"skip": skip, "limit": 2},
+                        "set": [{"set": "user"}],
+                        "sort": {"key": "title", "order": order},
+                        "show_deleted_links": False,
+                        "show_expired_links": False,
+                        "show_type": "links",
+                        "query": "",
+                    },
+                )
+                assert response.status_code == 200
+                assert response.json is not None
+                rows.extend(response.json["results"])
+            assert [row["title"] for row in rows] == expected
+            assert len({row["_id"] for row in rows}) == 3

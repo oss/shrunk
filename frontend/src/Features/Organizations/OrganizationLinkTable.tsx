@@ -23,7 +23,7 @@ interface Props {
   onToggleAll: (selected: boolean) => void;
   onSelect: (link: OrganizationLink, selected: boolean) => void;
   onTransfer: (link: OrganizationLink) => void;
-  onDelete: (link: OrganizationLink) => void;
+  onDelete: (link: OrganizationLink, trigger: HTMLButtonElement) => void;
 }
 
 export default function OrganizationLinkTable({
@@ -55,12 +55,14 @@ export default function OrganizationLinkTable({
                 onCheckedChange={(value) => onToggleAll(value === true)}
               />
             </TableHead>
-            <TableHead>Title</TableHead>
+            <TableHead className="min-w-36 sm:min-w-0">Title</TableHead>
             <TableHead>Alias</TableHead>
             <TableHead>Owner</TableHead>
             <TableHead>Role</TableHead>
             <TableHead>Deleted</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead className="sticky right-0 bg-muted text-right sm:static">
+              Actions
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -94,7 +96,7 @@ export default function OrganizationLinkTable({
                 selected={selectedIds.includes(link._id)}
                 onSelect={(selected) => onSelect(link, selected)}
                 onTransfer={() => onTransfer(link)}
-                onDelete={() => onDelete(link)}
+                onDelete={(trigger) => onDelete(link, trigger)}
               />
             ))
           )}

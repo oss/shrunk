@@ -24,6 +24,7 @@ export default function SuperTokens() {
   return (
     <AccessTokenManager
       heading="Super Access Tokens"
+      headingLevel={2}
       tokenLabel="Super Access Token"
       queryKey={['access-tokens', 'super']}
       loadTokens={loadTokens}
