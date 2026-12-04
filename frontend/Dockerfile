@@ -1,5 +1,5 @@
 # Build base for production
-FROM node:24 as base
+FROM node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS base
 
 WORKDIR /usr/shrunk/frontend/
 
@@ -14,7 +14,7 @@ RUN npm run build
 
 # Development target, runs node server for hot reloading
 # TODO: can we do 'FROM base as dev' instead
-FROM node:24 as dev
+FROM node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS dev
 
 WORKDIR /usr/shrunk/frontend/
 EXPOSE 3000

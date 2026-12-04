@@ -219,7 +219,7 @@ describe('api (Shared/Lib/Http ofetch client)', () => {
     [{ reason: 'Legacy reason' }, 'Legacy reason'],
     [{ errors: ['Legacy list error'] }, 'Legacy list error'],
     ['upstream proxy text', 'fallback'],
-  ])('handles legacy and untrusted error bodies', async (body, expected) => {
+  ])('handles the error body %j', async (body, expected) => {
     globalThis.fetch = vi.fn(
       async () =>
         new Response(typeof body === 'string' ? body : JSON.stringify(body), {

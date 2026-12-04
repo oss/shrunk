@@ -1530,6 +1530,7 @@ dependencies = [
     { name = "requests" },
     { name = "segno" },
     { name = "six" },
+    { name = "typing-extensions" },
     { name = "uwsgi" },
     { name = "werkzeug" },
 ]
@@ -1554,6 +1555,10 @@ dev = [
     { name = "setuptools" },
     { name = "wheel" },
 ]
+test = [
+    { name = "pytest" },
+    { name = "pytest-cov" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1577,6 +1582,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.33.1" },
     { name = "segno", specifier = ">=1.6.1,<2" },
     { name = "six", specifier = ">=1.16.0,<2" },
+    { name = "typing-extensions", specifier = ">=4.0" },
     { name = "uwsgi", specifier = ">=2.0.31" },
     { name = "werkzeug", specifier = ">=3.1.8" },
 ]
@@ -1600,6 +1606,10 @@ dev = [
     { name = "ruff", specifier = ">=0.15.12" },
     { name = "setuptools", specifier = ">=82.0.1" },
     { name = "wheel", specifier = ">=0.47.0" },
+]
+test = [
+    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
 ]
 
 [[package]]

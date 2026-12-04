@@ -2,6 +2,7 @@ services:
   backend:
     build:
       context: ./backend
+      target: development
     volumes:
       - ./development.env:/usr/shrunk/backend/.env
       - ./backend:/usr/shrunk/backend

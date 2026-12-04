@@ -1,0 +1,32 @@
+.frontend-checks:
+  cache: &frontend_cache
+    key:
+      prefix: npm-frontend
+      files: [frontend/package-lock.json]
+    paths: [.cache/frontend-npm/]
+    policy: pull
+
+eslint:
+  cache:
+    <<: *frontend_cache
+    policy: pull-push
+
+pylint: &python_cache
+  variables:
+    UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
+  cache:
+    key:
+      prefix: uv-python314
+      files: [backend/uv.lock]
+    paths: [.cache/uv/]
+  after_script:
+    - uv cache prune --ci
+
+mypy: *python_cache
+
+accessibility-test:
+  cache:
+    key:
+      prefix: npm-pa11y
+      files: [frontend/pa11y-ci/package-lock.json]
+    paths: [.cache/pa11y-npm/]

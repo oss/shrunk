@@ -1,17 +1,97 @@
+# Maintainer-started MRs can share the protected cache suffix, so release jobs need to omit these caches entirely.
+include:
+  - local: /.gitlab/dependency-caches.yml
+    rules:
+      - if: '$CI_COMMIT_REF_PROTECTED == "true" || $CI_COMMIT_TAG'
+        when: never
+      - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_PROTECTED == "false"'
+      - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_PROTECTED == "false" && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_COMMIT_BRANCH != $SHRUNK_DEV_TRACKING_BRANCH && $CI_COMMIT_BRANCH !~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
 stages:
   - lint
   - build
   - test
   - promote
 
-variables:
-  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+default:
+  interruptible: true
 
-cache:
-  key: ${CI_COMMIT_REF_SLUG}
-  paths:
-    - frontend/.npm/
-    - .cache/pip
+# A later push must still cover files changed by earlier commits on the topic branch.
+workflow:
+  auto_cancel:
+    on_new_commit: none
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      auto_cancel:
+        on_new_commit: interruptible
+      variables:
+        SHRUNK_CI_BASE: $CI_MERGE_REQUEST_DIFF_BASE_SHA
+    - if: '$CI_COMMIT_TAG || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == $SHRUNK_DEV_TRACKING_BRANCH || $CI_COMMIT_BRANCH =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ || $CI_PIPELINE_SOURCE != "push"'
+      variables:
+        SHRUNK_CI_FULL: "1"
+    - if: $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $SHRUNK_DEV_TRACKING_BRANCH
+      variables:
+        SHRUNK_CI_BASE: $SHRUNK_DEV_TRACKING_BRANCH
+    - when: always
+      variables:
+        SHRUNK_CI_BASE: $CI_DEFAULT_BRANCH
+
+.frontend-checks:
+  variables:
+    NPM_CONFIG_CACHE: $CI_PROJECT_DIR/.cache/frontend-npm
+  rules:
+    - &full_pipeline
+      if: '$SHRUNK_CI_FULL == "1"'
+    - changes:
+        compare_to: $SHRUNK_CI_BASE
+        paths: [frontend/**/*, .gitignore, .gitlab-ci.yml, .gitlab/dependency-caches.yml]
+
+.backend-lint:
+  rules:
+    - *full_pipeline
+    - changes:
+        compare_to: $SHRUNK_CI_BASE
+        paths:
+          - backend/**/*.{py,pyi,ipynb}
+          - .gitignore
+          - backend/pyproject.toml
+          - backend/uv.lock
+          - backend/.pylintrc
+          - .gitlab-ci.yml
+          - .gitlab/dependency-caches.yml
+
+.backend-tests:
+  rules:
+    - *full_pipeline
+    - changes:
+        compare_to: $SHRUNK_CI_BASE
+        paths: [backend/**/*, .env.example, .gitlab-ci.yml, .gitlab/dependency-caches.yml]
+
+# A change to either application can break their shared browser flow.
+.application-tests:
+  rules:
+    - *full_pipeline
+    - changes: &application_changes
+        compare_to: $SHRUNK_CI_BASE
+        paths: [frontend/**/*, backend/**/*, .env.example, .gitlab-ci.yml, .gitlab/dependency-caches.yml]
+
+no-component-changes:
+  stage: lint
+  image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - <<: *full_pipeline
+      when: never
+    - changes:
+        compare_to: $SHRUNK_CI_BASE
+        paths: [frontend/**/*, backend/**/*, shib-sp/**/*, .env.example, .gitignore, .gitlab-ci.yml, .gitlab/dependency-caches.yml]
+      when: never
+    - when: on_success
+  cache: []
+  script: echo "No application or CI inputs changed."
 
 .images:
   parallel:
@@ -19,6 +99,7 @@ cache:
       - IMAGE: ["frontend", "backend", "shib-sp"]
 
 .buildah:
+  interruptible: false
   image: quay.io/buildah/stable:v1.43.5@sha256:a6f96bfffc47f36462985573d85e87f782bf2d8b37e02cb3dd307713bfa6cc13
   variables:
     STORAGE_DRIVER: vfs
@@ -27,12 +108,56 @@ cache:
     - buildah login -u "$CI_REGISTRY_USER" --password $CI_REGISTRY_PASSWORD $CI_REGISTRY
 
 .skopeo:
+  interruptible: false
   image:
     name: quay.io/skopeo/stable:v1.22.3@sha256:2681eccb8b02c495b013c2669cbf7f41d5c0b0b0e644e7c69bd3ea9bcb20641f
     entrypoint: [""]
   stage: promote
+  resource_group: shrunk-milestone-images
   before_script:
     - skopeo login -u "$CI_REGISTRY_USER" --password "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - |
+      set -eu
+      verify_test_receipts() (
+        component=$1
+        digest=$(cat ".ci/image-digests/$component")
+        test -n "$digest"
+        if [ "$component" = backend ]; then
+          test "$digest" = "$(cat .ci/backend-tested)"
+        fi
+        for theme in light dark; do
+          test "$digest" = "$(cat ".ci/tested-$theme/$component")"
+        done
+      )
+
+      publish_image() (
+        component=$1
+        release_tag=$2
+        repository="${CI_REGISTRY_IMAGE}/${component}"
+        digest=$(cat ".ci/image-digests/${component}")
+        printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+        skopeo list-tags "docker://${repository}" > ".ci/${component}-tags.json"
+        if grep -Fq "\"${release_tag}\"" ".ci/${component}-tags.json"; then
+          existing=$(skopeo inspect --format '{{.Digest}}' "docker://${repository}:${release_tag}")
+          test "$existing" = "$digest" || {
+            echo "Refusing to overwrite ${component}:${release_tag}" >&2
+            exit 1
+          }
+        else
+          skopeo copy --all --preserve-digests "docker://${repository}@${digest}" "docker://${repository}:${release_tag}"
+        fi
+        published=$(skopeo inspect --format '{{.Digest}}' "docker://${repository}:${release_tag}")
+        test "$published" = "$digest"
+      )
+
+      publish_tested_image() (
+        case "$1" in
+          frontend|backend) verify_test_receipts "$1" ;;
+          shib-sp) ;;
+          *) echo "Unknown image component $1" >&2; exit 1 ;;
+        esac
+        publish_image "$1" "$2"
+      )
 
 .mongo-service:
   services:
@@ -58,56 +183,54 @@ cache:
           exec mongod --bind_ip_all --replSet=rs0
 
 eslint:
+  extends: .frontend-checks
   stage: lint
-  image: node:26.13.0-trixie@sha256:6c6f2679f5b655c7c6091a34b81372b5962ca9f25d897a501d613742f922567b
+  image: node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
   script:
     - cd frontend
-    - npm ci --cache .npm --prefer-offline
+    - npm ci --prefer-offline
     - npx eslint --format=junit src > ../eslint.xml
   artifacts:
     reports:
       junit: eslint.xml
 
 type-check:
+  extends: .frontend-checks
   stage: lint
-  image: node:26.13.0-trixie@sha256:6c6f2679f5b655c7c6091a34b81372b5962ca9f25d897a501d613742f922567b
+  image: node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
   script:
     - cd frontend
-    - npm ci --cache .npm --prefer-offline
+    - npm ci --prefer-offline
     - npm run type-check
 
 react-doctor:
+  extends: .frontend-checks
   stage: lint
-  image: node:24.22.1-bookworm@sha256:d862bb5d082c5ae0210ac07e8c0344cb8cf7bef6d78e9b8c50c179da923108ea
-  interruptible: true
+  image: node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
+  before_script:
+    - apk add --no-cache git
   variables:
     CI: "true"
     GIT_DEPTH: "0"
-  rules:
-    - if: '$CI_COMMIT_BRANCH || $CI_COMMIT_TAG'
-      changes:
-        - frontend/**/*
-        - .gitlab-ci.yml
-    - when: never
   script:
     - cd frontend
-    - npm ci --cache .npm --prefer-offline
+    - npm ci --prefer-offline
     - |
       set -e
-      base_ref="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
+      base_ref="${SHRUNK_CI_BASE:-$CI_DEFAULT_BRANCH}"
       git fetch --no-tags origin "$base_ref"
       npm run react-doctor -- --scope changed --base FETCH_HEAD --blocking error --no-score --no-supply-chain
 
 pylint:
+  extends: .backend-lint
   stage: lint
   image: python:3.14.10-trixie@sha256:22caa054c0d309b1eee6f448326a8821a674a75b98653247fe706db90491fc87
   script:
     - apt-get update
     - apt-get install -y gcc libldap-common libldap2-dev libsasl2-dev
     - cd backend
-    # Official uv PyPI Linux wheels; hashes verified against the 0.13.6 release.
     - &install_uv |
-      python -m pip install --only-binary=:all: --no-deps --require-hashes -r /dev/stdin <<'EOF'
+      /usr/local/bin/python -m pip install --only-binary=:all: --no-deps --require-hashes -r /dev/stdin <<'EOF'
       uv==0.13.6 \
           --hash=sha256:7ec5486476d67a4214c460b5492393ee2300d84e1de17b293100a019b413568b \
           --hash=sha256:710c68ea4853aaf70ab2d0ccf2e147dee59449f035a1f8fe7759f087a31cdbf5 \
@@ -120,53 +243,48 @@ pylint:
           --hash=sha256:1cd4b0a35fa599b83da5437748150319ae0917c522da60898327645382942faa \
           --hash=sha256:8542dcf118ce8a7cf2e4ba1fea7f5cc1638bc02b5b30dab1ead7e9034dc62fd3
       EOF
-    - uv sync
+    - uv sync --locked
     - uv run pylint --exit-zero --output-format=junit shrunk tests/*.py > pylint.xml
   artifacts:
     reports:
       junit: backend/pylint.xml
 
 mypy:
-  # stage: lint
+  extends: .backend-lint
   when: manual
   image: python:3.14.10-trixie@sha256:22caa054c0d309b1eee6f448326a8821a674a75b98653247fe706db90491fc87
   script:
     - cd backend
     - *install_uv
-    - uv sync
+    - uv sync --locked
     - uv run mypy --junit-xml=./mypy.xml .
   artifacts:
     reports:
       junit: mypy.xml
 
-ruff-lint:
+ruff:
+  extends: .backend-lint
   stage: lint
-  image: python:3.14.10-trixie@sha256:22caa054c0d309b1eee6f448326a8821a674a75b98653247fe706db90491fc87
+  image:
+    name: ghcr.io/astral-sh/ruff:0.15.12-alpine@sha256:76cabb5be3e0b7bd67702c10109391c7ae3fc4a7f5e4b567e2b6d91aa8b394d0
+    entrypoint: [""]
   script:
-    - apt-get update
-    - apt-get install -y gcc libldap-common libldap2-dev libsasl2-dev
     - cd backend
-    - *install_uv
-    - uv sync
-    - uv run ruff check
-
-ruff-format:
-  stage: lint
-  image: python:3.14.10-trixie@sha256:22caa054c0d309b1eee6f448326a8821a674a75b98653247fe706db90491fc87
-  script:
-    - apt-get update
-    - apt-get install -y gcc libldap-common libldap2-dev libsasl2-dev
-    - cd backend
-    - *install_uv
-    - uv sync
-    - uv run ruff format --check
+    - |
+      locked=$(awk -F'"' '$0 == "name = \"ruff\"" {getline; print $2}' uv.lock)
+      test "$(ruff --version)" = "ruff $locked"
+      status=0
+      ruff check || status=1
+      ruff format --check || status=1
+      exit "$status"
 
 prettier:
+  extends: .frontend-checks
   stage: lint
-  image: node:26.13.0-trixie@sha256:6c6f2679f5b655c7c6091a34b81372b5962ca9f25d897a501d613742f922567b
+  image: node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
   script:
     - cd frontend
-    - npm ci --cache .npm --prefer-offline
+    - npm ci --prefer-offline
     - npx prettier --check .
   
 build:
@@ -174,11 +292,31 @@ build:
     - .buildah
     - .images
   stage: build
+  rules:
+    - *full_pipeline
+    - if: '$IMAGE == "shib-sp"'
+      changes:
+        compare_to: $SHRUNK_CI_BASE
+        paths: [shib-sp/**/*, .gitlab-ci.yml, .gitlab/dependency-caches.yml]
+    - if: '$IMAGE == "frontend" || $IMAGE == "backend"'
+      changes: *application_changes
   script:
     - mkdir -p .ci/image-digests
-    - buildah build -t "$CI_REGISTRY_IMAGE/${IMAGE}:${CI_JOB_ID}-ci"
-        --label "org.opencontainers.image.revision=${CI_COMMIT_SHA}"
-        --label "edu.rutgers.shrunk.pipeline-iid=${CI_PIPELINE_IID}" ${IMAGE}
+    - |
+      set --
+      if [ "$IMAGE" = frontend ] && [ -n "${FRONTEND_LAYER_CACHE:-}" ]; then
+        # MR credentials must be read-only here so an MR cannot supply layers to another build.
+        if [ "$CI_PIPELINE_SOURCE" = merge_request_event ]; then
+          set -- --layers --cache-from "$FRONTEND_LAYER_CACHE" --cache-ttl 168h
+          if [ -n "${FRONTEND_CACHE_READ_AUTH:-}" ]; then set -- "$@" --authfile "$FRONTEND_CACHE_READ_AUTH"; fi
+        elif [ "$CI_COMMIT_REF_PROTECTED" = true ] && [ "$CI_PIPELINE_SOURCE" = push ] && [ -n "${CI_COMMIT_BRANCH:-}" ]; then
+          set -- --layers --cache-to "$FRONTEND_LAYER_CACHE"
+          if [ -n "${FRONTEND_CACHE_WRITE_AUTH:-}" ]; then set -- "$@" --authfile "$FRONTEND_CACHE_WRITE_AUTH"; fi
+        fi
+      fi
+      buildah build "$@" -t "$CI_REGISTRY_IMAGE/${IMAGE}:${CI_JOB_ID}-ci" \
+        --label "org.opencontainers.image.revision=${CI_COMMIT_SHA}" \
+        --label "edu.rutgers.shrunk.pipeline-iid=${CI_PIPELINE_IID}" "$IMAGE"
     - buildah push --digestfile ".ci/image-digests/${IMAGE}" "$CI_REGISTRY_IMAGE/${IMAGE}:${CI_JOB_ID}-ci"
     - buildah push "$CI_REGISTRY_IMAGE/${IMAGE}:${CI_JOB_ID}-ci" "docker://$CI_REGISTRY_IMAGE/${IMAGE}:${CI_COMMIT_SHA}"
     - |
@@ -192,7 +330,7 @@ build:
       - .ci/image-digests/
 
 backend-test:
-  extends: .mongo-service
+  extends: [.mongo-service, .backend-tests]
   image:
     name: $SHRUNK_BACKEND_TEST_IMAGE
     entrypoint: [""]
@@ -204,7 +342,7 @@ backend-test:
           - IMAGE: backend
   script:
     - set -a
-    - . .env.example
+    - . ./.env.example
     - set +a
     - export SHRUNK_DB_HOST=mongo
     - export SHRUNK_DB_NAME=shrunk_test
@@ -215,6 +353,9 @@ backend-test:
     - export SHRUNK_GOOGLE_SAFEBROWSE_ENABLED=1
     - export SHRUNK_GOOGLE_SAFEBROWSE_API_KEY=$GOOGLE_SAFE_BROWSING_API
     - export SHRUNK_REPLICA_SET_NAME="rs0"
+    - *install_uv
+    - uv export --project backend --locked --only-group test --no-emit-project --output-file /tmp/pytest-deps.txt > /dev/null
+    - uv pip install --python /usr/shrunk/backend/.venv/bin/python --require-hashes --no-deps -r /tmp/pytest-deps.txt
     - pytest --junitxml=pytest.xml backend/tests
     - cp .ci/image-digests/backend .ci/backend-tested
   artifacts:
@@ -224,17 +365,22 @@ backend-test:
       - .ci/backend-tested
 
 frontend-test:
+  extends: .frontend-checks
   stage: test
-  image: node:26.13.0-trixie@sha256:6c6f2679f5b655c7c6091a34b81372b5962ca9f25d897a501d613742f922567b
+  image: node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
   script:
     - cd frontend
-    - npm ci --cache .npm --prefer-offline
-    - npm test
+    - npm ci --prefer-offline
+    - npm test -- --reporter=default --reporter=junit --outputFile.junit=vitest.xml
+  artifacts:
+    when: always
+    reports:
+      junit: frontend/vitest.xml
 
-.accessibility-test:
-  extends: .mongo-service
+accessibility-test:
+  extends: [.mongo-service, .application-tests]
   stage: test
-  image: docker.io/timbru31/node-chrome@sha256:8bf8949f7f14851e274a6ef7d3e214b6a6610c57fc7cc31635521879aa00a5f4
+  image: node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
   when: on_success
   allow_failure: false
   variables:
@@ -258,10 +404,20 @@ frontend-test:
       alias: frontend
     - name: $SHRUNK_BACKEND_TEST_IMAGE
       alias: backend
-  script: 
-    - mkdir workspace
-    - npm ci --prefix frontend/pa11y-ci --omit=dev --ignore-scripts
-    - PA11Y_THEME=${THEME} sh frontend/pa11y-ci/entrypoint.sh --config frontend/pa11y-ci/.pa11yci.js
+  script:
+    - apk add --no-cache chromium font-liberation curl
+    - chromium --version
+    - mkdir -p workspace
+    - npm ci --prefix frontend/pa11y-ci --cache "$CI_PROJECT_DIR/.cache/pa11y-npm" --prefer-offline --omit=dev --ignore-scripts
+    - rm -f "workspace/accessibility-${THEME}.json"
+    - PA11Y_THEME="$THEME" sh frontend/pa11y-ci/entrypoint.sh --config frontend/pa11y-ci/.pa11yci.js
+    - node frontend/pa11y-ci/verify-report.cjs "workspace/accessibility-${THEME}.json"
+    - |
+      redirect=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code} %{redirect_url}' --header 'Host: shrunk.example.org' "http://$PA11Y_URL/seed-test-empty")
+      case "$redirect" in
+        "301 https://example.com/"|"302 https://example.com/"|"307 https://example.com/"|"308 https://example.com/") ;;
+        *) echo "Seeded redirect failed ($redirect)" >&2; exit 1 ;;
+      esac
     - mkdir -p ".ci/tested-${THEME}"
     - cp .ci/image-digests/frontend .ci/image-digests/backend ".ci/tested-${THEME}/"
   artifacts:
@@ -270,57 +426,38 @@ frontend-test:
       accessibility: workspace/accessibility-${THEME}.json
     paths:
       - workspace/accessibility-${THEME}.json
-
-accessibility-test:
-  extends: .accessibility-test
-  artifacts:
-    paths:
-      - workspace/accessibility-${THEME}.json
       - .ci/tested-${THEME}/
   parallel:
     matrix:
-      - THEME: light
-      - THEME: dark
+      - THEME: [light, dark]
 
-accessibility-needs-review:
-  extends: .accessibility-test
-  allow_failure: true
-  variables:
-    PA11Y_RAW: "1"
-  parallel:
-    matrix:
-      - THEME: light
-      - THEME: dark
-  artifacts:
-    when: always
-    reports:
-      accessibility: workspace/accessibility-needs-review-${THEME}.json
-    paths:
-      - workspace/accessibility-needs-review-${THEME}.json
+.promote-image:
+  extends:
+    - .skopeo
+    - .images
 
 promote-build:
-  extends:
-    - .skopeo
-    - .images
+  extends: .promote-image
   rules:
-  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    - skopeo copy "docker://$CI_REGISTRY_IMAGE/${IMAGE}:${CI_COMMIT_SHA}"
-                  "docker://$CI_REGISTRY_IMAGE/${IMAGE}:${CI_PIPELINE_IID}-build"
+    - publish_tested_image "$IMAGE" "${CI_PIPELINE_IID}-build"
 
 promote-prod:
-  extends:
-    - .skopeo
-    - .images
+  extends: .promote-image
   rules:
-  - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_TAG
   script:
-    - skopeo copy "docker://$CI_REGISTRY_IMAGE/${IMAGE}:${CI_COMMIT_SHA}"
-                  "docker://$CI_REGISTRY_IMAGE/${IMAGE}:${CI_COMMIT_TAG}"
+    - |
+      # A release using a build tag could be overwritten by a later build.
+      if printf '%s\n' "$CI_COMMIT_TAG" | grep -Eq '^([0-9a-f]{40}|[0-9]+-ci)$'; then
+        echo "Release tag $CI_COMMIT_TAG is reserved for build images" >&2
+        exit 1
+      fi
+      publish_tested_image "$IMAGE" "$CI_COMMIT_TAG"
 
 promote-milestone:
   extends: .skopeo
-  resource_group: shrunk-milestone-images
   rules:
     - if: '$CI_PIPELINE_SOURCE == "push" && $SHRUNK_DEV_TRACKING_BRANCH && $CI_COMMIT_BRANCH == $SHRUNK_DEV_TRACKING_BRANCH'
   script:
@@ -328,27 +465,8 @@ promote-milestone:
       set -eu
       printf '%s\n' "$CI_COMMIT_BRANCH" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
       release_tag="${CI_COMMIT_BRANCH}-build-${CI_PIPELINE_IID}"
-      test -s .ci/backend-tested
-      test "$(cat .ci/image-digests/backend)" = "$(cat .ci/backend-tested)"
-      for theme in light dark; do
-        for component in frontend backend; do
-          test -s ".ci/tested-${theme}/${component}"
-          test "$(cat ".ci/image-digests/${component}")" = "$(cat ".ci/tested-${theme}/${component}")"
-        done
-      done
+      verify_test_receipts frontend
+      verify_test_receipts backend
       for component in frontend backend; do
-        repository="${CI_REGISTRY_IMAGE}/${component}"
-        digest=$(cat ".ci/image-digests/${component}")
-        skopeo list-tags "docker://${repository}" > ".ci/${component}-tags.json"
-        if grep -Fq "\"${release_tag}\"" ".ci/${component}-tags.json"; then
-          existing=$(skopeo inspect --format '{{.Digest}}' "docker://${repository}:${release_tag}")
-          test "$existing" = "$digest" || {
-            echo "Refusing to overwrite ${component}:${release_tag}" >&2
-            exit 1
-          }
-        else
-          skopeo copy --preserve-digests "docker://${repository}@${digest}" "docker://${repository}:${release_tag}"
-        fi
-        published=$(skopeo inspect --format '{{.Digest}}' "docker://${repository}:${release_tag}")
-        test "$published" = "$digest"
+        publish_image "$component" "$release_tag"
       done

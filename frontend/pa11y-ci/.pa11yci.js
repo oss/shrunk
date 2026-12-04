@@ -2,7 +2,6 @@ const rootUrl = `http://${process.env.PA11Y_URL}/app`;
 
 const linkId = '6651000000000000000001e0';
 const organizationId = '665000000000000000000001';
-const rawNeedsReview = process.env.PA11Y_RAW === '1';
 
 const scenarioUrl = (path, name) => {
   const separator = path.includes('?') ? '&' : '?';
@@ -62,20 +61,13 @@ module.exports = {
       [
         'json',
         {
-          fileName: `./workspace/accessibility${rawNeedsReview ? '-needs-review' : ''}-${process.env.PA11Y_THEME}.json`,
+          fileName: `./workspace/accessibility-${process.env.PA11Y_THEME}.json`,
         },
       ],
     ],
     runners: ['axe'],
-    // axe-core can't always determine a check's outcome with certainty (e.g.
-    // whether a portal-rendered aria-controls target counts as "within" its
-    // popup, or whether inline links interleaved with text create an
-    // ambiguous background sample) and reports those as "incomplete" rather
-    // than a real pass/fail. pa11y otherwise treats "incomplete" the same as
-    // a confirmed violation; cap it below error so only confirmed violations
-    // fail the build. The nonblocking PA11Y_RAW job preserves the uncapped
-    // incomplete results for review.
-    ...(rawNeedsReview ? {} : { levelCapWhenNeedsReview: 'notice' }),
+    includeWarnings: true,
+    includeNotices: true,
   },
   urls: smokeUrls,
 };

@@ -1,6 +1,8 @@
 services:
   backend-test:
-    build: ./backend
+    build:
+      context: ./backend
+      target: development
     command: python -m pytest tests
     volumes:
       - ./test.env:/usr/shrunk/backend/.env
