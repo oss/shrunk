@@ -93,6 +93,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const isApiReferenceRoute = location.pathname === '/app/api-reference';
   const isAdminRoute = location.pathname === '/app/admin';
   const isFaqRoute = location.pathname === '/app/faq';
+  const isLoginRoute = location.pathname === '/app/login';
   const isDarkWorkspaceRoute =
     isDashboardRoute ||
     isOrganizationsRoute ||
@@ -388,17 +389,19 @@ export function Shell({ children }: { children: ReactNode }) {
           id="main-content"
           className={cn(
             'min-h-0 flex-1',
-            isDashboardRoute
-              ? 'bg-background px-3 text-foreground sm:px-4 md:px-6'
-              : isApiReferenceRoute
-                ? 'overflow-hidden bg-background px-6 pt-0 pb-6 text-foreground'
-                : isAdminRoute
-                  ? 'px-6 pt-0 pb-6'
-                  : isFaqRoute
-                    ? 'overflow-hidden bg-background px-6 pt-0 pb-6 text-foreground'
-                    : isDarkWorkspaceRoute
-                      ? 'overflow-hidden bg-background px-3 text-foreground sm:px-4 md:px-6'
-                      : 'px-6 pt-0 pb-6',
+            isLoginRoute
+              ? 'p-0 2xl:col-span-3'
+              : isDashboardRoute
+                ? 'bg-background px-3 text-foreground sm:px-4 md:px-6'
+                : isApiReferenceRoute
+                  ? 'overflow-hidden bg-background px-6 pt-0 pb-6 text-foreground'
+                  : isAdminRoute
+                    ? 'px-6 pt-0 pb-6'
+                    : isFaqRoute
+                      ? 'overflow-hidden bg-background px-6 pt-0 pb-6 text-foreground'
+                      : isDarkWorkspaceRoute
+                        ? 'overflow-hidden bg-background px-3 text-foreground sm:px-4 md:px-6'
+                        : 'px-6 pt-0 pb-6',
           )}
         >
           {netid !== '' && isApp && !isDashboardRoute && (

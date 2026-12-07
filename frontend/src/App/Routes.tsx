@@ -46,6 +46,7 @@ export function Routes() {
   if (
     netid === '' &&
     pathname !== '/app/login' &&
+    pathname !== '/app/faq' &&
     (pathname === '/app' || pathname.startsWith('/app/'))
   ) {
     return <Navigate to="/app/login" replace />;

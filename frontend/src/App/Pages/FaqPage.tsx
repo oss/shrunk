@@ -4,8 +4,8 @@
  */
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { ChevronRightIcon } from 'lucide-react';
-import { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { ReactNode, useLayoutEffect } from 'react';
+import { Link, useNavigationType } from 'react-router';
 
 import {
   Table,
@@ -142,6 +142,12 @@ function FaqAccordion() {
  * @class
  */
 export default function Faq(): React.JSX.Element {
+  const navigationType = useNavigationType();
+  useLayoutEffect(() => {
+    if (navigationType === 'PUSH')
+      window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [navigationType]);
+
   return (
     <div className="-mx-6 min-h-[calc(100dvh-var(--app-header-height,0px))] bg-background px-6 pb-8 text-foreground">
       <div className="mx-auto max-w-[82rem]">

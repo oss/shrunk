@@ -765,6 +765,9 @@ export function Stats(): React.ReactElement {
                       </Button>
                     </ButtonGroup>
                   </div>
+                  <p className="max-w-64 text-sm text-muted-foreground">
+                    For print, consider a higher error correction level.
+                  </p>
                 </div>
               )}
 
