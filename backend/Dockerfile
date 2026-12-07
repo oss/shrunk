@@ -23,14 +23,28 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked
 
+# A mounted root cannot be renamed; exercise the actual updater on Linux tmpfs.
+RUN --mount=type=tmpfs,target=/tmp/outlook-assets \
+    .venv/bin/python -m pytest tests/system/test_outlook_publication.py \
+    --outlook-mounted-root /tmp/outlook-assets --no-cov
+
+FROM base AS test
+RUN apt-get update && apt-get install -y --no-install-recommends apache2-bin
+ENV PATH="/usr/shrunk/backend/.venv/bin:$PATH"
+COPY ./GeoLite2-City.mmdb /usr/share/GeoIP/GeoLite2-City.mmdb
+ENTRYPOINT []
+
+FROM base AS runtime-dependencies
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev
+
 FROM python:3.14
 
 EXPOSE 3050
 ENV PATH="/usr/shrunk/backend/.venv/bin:$PATH"
-ENV SHRUNK_SEED_DATABASE=0
 
 COPY ./GeoLite2-City.mmdb /usr/share/GeoIP/GeoLite2-City.mmdb
-COPY --from=base /usr/shrunk/backend/ /usr/shrunk/backend/
+COPY --from=runtime-dependencies /usr/shrunk/backend/ /usr/shrunk/backend/
 WORKDIR /usr/shrunk/backend/
 
 ENTRYPOINT ["./entrypoint.sh"]

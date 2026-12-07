@@ -12,13 +12,13 @@ Reserve Important for findings that would:
 Treat a violation of any rule under "Architecture rules and gotchas" in `AGENTS.md` as Important. Style, naming, and refactoring suggestions are Nit at most.
 
 ## Always check
-- **Auth on new routes.** Every new `/api/core` route has `@require_login`, and every new `/api/v1` route has `@require_token(permission)`. Flag any path that lets a user read or change a link, org, or access token they don't own or administer, and role checks done only on the frontend.
-- **Input validation.** New JSON endpoints use `@request_schema`, and user input doesn't reach a Mongo query unvalidated.
+- **Auth on new routes.** Every new `/api/core` route calls `current_user` (or `require_admin`), and every new `/api/v1` route calls `current_token(request, permission)`. Flag any path that lets a user read or change a link, org, or access token they don't own or administer, and role checks done only on the frontend.
+- **Input validation.** New JSON endpoints validate with `schema_json` and a bounded schema, and user input doesn't reach a Mongo query unvalidated.
 - **URL safety.** New code paths that accept a destination URL go through the existing checks in `backend/shrunk/client/security.py` (including Google Safe Browsing when it's enabled).
-- **Redirect logic.** Changes to `_serve_shortened_links` in `backend/shrunk/__init__.py` or to alias handling get a careful look at edge cases: deleted links, expired links, multiple aliases, case sensitivity.
+- **Redirect logic.** Changes to `serve_shortened_links` in `backend/shrunk/api/redirects.py` or to alias handling get a careful look at edge cases: deleted links, expired links, multiple aliases, case sensitivity.
 - **Migrations.** `upgrade(db)` is idempotent, `dependencies` points to the previous migration, and no existing migration was edited. See `backend/shrunk/migrations/README.md`.
 - **Tests.** A new or changed `/api/core` or `/api/v1` endpoint has a test in `backend/tests/` covering both the success path and the auth-failure path.
-- **Config.** A new `SHRUNK_*` variable is added to `.env.example`.
+- **Config.** A new setting is added to `backend/.env.example`.
 
 ## Evidence
 - Every finding must cite a file and line, and say how the problem would actually happen. Don't infer behavior from a function or variable name.
@@ -37,4 +37,4 @@ Report at most three Nits per review.
 In `backend/scripts/` and `database/`, only report a finding if you're near-certain and it's severe.
 
 ## Flag for a human
-Say in the summary when a change touches SSO and auth (`sso.py`, `dev_logins.py`, `util/decorators.py`), access tokens, migrations, `.gitlab-ci.yml`, `frontend/httpd/`, or `shib-sp/`. Automated review is not enough for these paths.
+Say in the summary when a change touches SSO and auth (`api/session.py`, `api/dependencies.py`, `api/identity.py`), access tokens, migrations, `.gitlab-ci.yml`, `frontend/httpd/`, or `shib-sp/`. Automated review is not enough for these paths.

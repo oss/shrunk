@@ -88,3 +88,7 @@ class GeoipClient:
             return state, country
         except AttributeError, geoip2.errors.AddressNotFoundError:
             return None, None
+
+    def close(self) -> None:
+        if self._geoip is not None:
+            self._geoip.close()

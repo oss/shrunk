@@ -1,7 +1,7 @@
 # Shrunk Mongo migrations
 
 Shrunk runs Mongo migrations from `backend/entrypoint.sh` before starting
-Flask or uwsgi:
+the FastAPI server:
 
 ```sh
 python -m shrunk.migrate
@@ -40,7 +40,7 @@ Then edit the generated file:
 - put the reverse in `downgrade(db)`
 
 `db` is a `pymongo.database.Database`, so use normal pymongo calls against
-Shrunk collections such as `urls`, `users`, `organizations`, `tickets`,
+Shrunk collections such as `urls`, `users`, `organizations`,
 `visits`, or `access_tokens`.
 
 Do not edit or rename a migration after it has run in a shared environment.

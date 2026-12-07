@@ -34,10 +34,10 @@ it.each(['promote', 'reject'] as const)(
   'sends the %s security action for the selected link',
   async (action) => {
     const fetch = respond();
-    await admin.updateLinkSecurity('pending-1', action);
+    await admin.updateLinkSecurity('665200000000000000000004', action);
     const options = expectRequest(
       fetch,
-      `security/${action}/pending-1`,
+      `security/${action}/665200000000000000000004`,
       'PATCH',
     );
     expect(new Headers(options.headers).get('X-Suppress-Toast')).toBe('1');

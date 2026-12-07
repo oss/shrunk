@@ -18,6 +18,29 @@ const DEFAULT_ERROR_MESSAGE = 'Something went wrong. Please try again.';
 /** Header that opts a request out of the automatic error toast (see getFieldError callers). */
 const SUPPRESS_TOAST_HEADER = 'X-Suppress-Toast';
 
+/** Validate MongoDB identifiers before interpolating them into API paths. */
+export function objectIdPath(value: string): string {
+  if (!/^[0-9a-f]{24}$/i.test(value)) {
+    throw new TypeError('Invalid object identifier');
+  }
+  return encodeURIComponent(value);
+}
+
+export function netidPath(value: string): string {
+  if (!/^(?:[a-zA-Z0-9]+|DEV_[a-zA-Z0-9_]+)$/.test(value)) {
+    throw new TypeError('Invalid NetID');
+  }
+  return encodeURIComponent(value);
+}
+
+/** Dot segments are normalized by URL parsers even when percent-encoded. */
+export function pathSegment(value: string): string {
+  if (value === '.' || value === '..') {
+    throw new TypeError('Invalid path segment');
+  }
+  return encodeURIComponent(value);
+}
+
 function errorData(error: unknown): unknown {
   return error instanceof FetchError ? error.data : undefined;
 }

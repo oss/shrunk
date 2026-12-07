@@ -7,7 +7,6 @@ from applying the same migration twice at once.
 """
 
 import logging
-import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -15,9 +14,12 @@ from pathlib import Path
 
 import pymongo
 from pymongo.errors import DuplicateKeyError
-from pymongo_migrate.mongo_migrate import MongoMigrate  # type: ignore[import-untyped]
+from pymongo_migrate.mongo_migrate import MongoMigrate
 
-from shrunk import JsonFormatter
+from shrunk.logging import JsonFormatter
+from shrunk.database import ensure_indexes
+from shrunk.migrations.canonicalize_reviewed_destinations import upgrade as backfill_reviewed_destinations
+from shrunk.settings import Settings, load_settings
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
@@ -32,21 +34,8 @@ class MigrationLockTimeout(RuntimeError):
     """Raised when another process holds the migration lock for too long."""
 
 
-def _make_client() -> pymongo.MongoClient:
-    cert_file = os.getenv("SHRUNK_DB_CERT") or None
-    db_port = os.getenv("SHRUNK_DB_PORT")
-    assert db_port is not None, "SHRUNK_DB_PORT must be set"
-
-    return pymongo.MongoClient(
-        os.getenv("SHRUNK_DB_HOST"),
-        int(db_port),
-        replicaSet=os.getenv("SHRUNK_REPLICA_SET_NAME") or None,
-        username=os.getenv("SHRUNK_DB_USERNAME") or None,
-        password=os.getenv("SHRUNK_DB_PASSWORD") or None,
-        authSource=os.getenv("SHRUNK_DB_AUTHSOURCE") or "admin",
-        tz_aware=True,
-        **({"tls": True, "tlsCertificateKeyFile": cert_file} if cert_file else {}),
-    )
+def _make_client(settings: Settings | None = None) -> pymongo.MongoClient:
+    return pymongo.MongoClient(**(settings or load_settings()).mongo_options())
 
 
 def _acquire_lock(lock_collection: pymongo.collection.Collection) -> None:
@@ -84,12 +73,12 @@ def _release_lock(lock_collection: pymongo.collection.Collection) -> None:
     lock_collection.delete_one({"_id": LOCK_ID})
 
 
-def run_migrations() -> None:
+def run_migrations(settings: Settings | None = None) -> None:
     """Run all pending migrations under a Mongo-backed process lock."""
-    db_name = os.getenv("SHRUNK_DB_NAME")
-    assert db_name is not None, "SHRUNK_DB_NAME must be set"
-
-    client = _make_client()
+    settings = settings or load_settings()
+    settings.validate_startup()
+    db_name = settings.db_name
+    client = _make_client(settings)
     try:
         lock_collection = client[db_name][LOCK_COLLECTION]
         _acquire_lock(lock_collection)
@@ -100,6 +89,9 @@ def run_migrations() -> None:
                 migrations_dir=str(MIGRATIONS_DIR),
             )
             migrator.upgrade()
+            ensure_indexes(client[db_name])
+            # Reconcile records created by an older writer during a mixed-version rollout.
+            backfill_reviewed_destinations(client[db_name])
         finally:
             _release_lock(lock_collection)
     finally:

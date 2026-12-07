@@ -5,4 +5,5 @@ until node -e "Promise.all(['/api/core/enabled', '/api/core/user/info'].map((pat
   sleep 1
 done
 
-exec "$(dirname "$0")/node_modules/.bin/pa11y-ci" "$@"
+script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+exec "$script_dir/node_modules/.bin/pa11y-ci" "$@"

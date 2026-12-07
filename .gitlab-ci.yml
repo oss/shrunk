@@ -98,7 +98,7 @@ react-doctor:
       git fetch --no-tags origin "$base_ref"
       npm run react-doctor -- --scope changed --base FETCH_HEAD --blocking error --no-score --no-supply-chain
 
-pylint:
+mypy:
   stage: lint
   image: python:3.14.10-trixie@sha256:22caa054c0d309b1eee6f448326a8821a674a75b98653247fe706db90491fc87
   script:
@@ -121,23 +121,7 @@ pylint:
           --hash=sha256:8542dcf118ce8a7cf2e4ba1fea7f5cc1638bc02b5b30dab1ead7e9034dc62fd3
       EOF
     - uv sync
-    - uv run pylint --exit-zero --output-format=junit shrunk tests/*.py > pylint.xml
-  artifacts:
-    reports:
-      junit: backend/pylint.xml
-
-mypy:
-  # stage: lint
-  when: manual
-  image: python:3.14.10-trixie@sha256:22caa054c0d309b1eee6f448326a8821a674a75b98653247fe706db90491fc87
-  script:
-    - cd backend
-    - *install_uv
-    - uv sync
-    - uv run mypy --junit-xml=./mypy.xml .
-  artifacts:
-    reports:
-      junit: mypy.xml
+    - uv run mypy shrunk
 
 ruff-lint:
   stage: lint
@@ -193,9 +177,7 @@ build:
 
 backend-test:
   extends: .mongo-service
-  image:
-    name: $SHRUNK_BACKEND_TEST_IMAGE
-    entrypoint: [""]
+  image: python:3.14
   stage: test
   needs:
     - job: build
@@ -203,25 +185,49 @@ backend-test:
         matrix:
           - IMAGE: backend
   script:
-    - set -a
-    - . .env.example
-    - set +a
-    - export SHRUNK_DB_HOST=mongo
-    - export SHRUNK_DB_NAME=shrunk_test
-    - export SHRUNK_DB_PORT=27017
-    - export SHRUNK_FLASK_TESTING=1
-    - export SHRUNK_DEV_LOGINS=1
-    - export SHRUNK_SECRET_KEY=isolated-ci-session-key
-    - export SHRUNK_GOOGLE_SAFEBROWSE_ENABLED=1
-    - export SHRUNK_GOOGLE_SAFEBROWSE_API_KEY=$GOOGLE_SAFE_BROWSING_API
-    - export SHRUNK_REPLICA_SET_NAME="rs0"
-    - pytest --junitxml=pytest.xml backend/tests
+    - apt-get update && apt-get install -y --no-install-recommends apache2-bin curl gcc libldap-common libldap2-dev libsasl2-dev
+    - cd backend
+    - *install_uv
+    - uv sync --locked
+    - uv run python scripts/write_test_config.py --output .env.test --safe-browsing-key "$GOOGLE_SAFE_BROWSING_API" --geolite-path "$CI_PROJECT_DIR/backend/GeoLite2-City.mmdb"
+    - TZ=UTC uv run pytest tests --config .env.test --offline-integrations -m "not http and not slow" --cov-report= --junitxml=../pytest.xml
+    - TZ=UTC uv run pytest tests --config .env.test --offline-integrations -m "http and not slow" --cov-append --cov-report= --junitxml=../pytest-http.xml
+    # Draft until the remaining response and deployment contract review is complete.
+    - uv run python scripts/export_openapi.py --config .env.test --output ../openapi-draft.json
+    - TZ=UTC uv run pytest tests/security/test_safe_browsing_live.py --config .env.test --no-cov --junitxml=../pytest-safe-browsing.xml
+    - if find . -maxdepth 1 -type f -name '.coverage.*' -print -quit | grep -q .; then uv run coverage combine; fi
+    - uv run coverage xml -o ../coverage.xml
+    - uv run coverage json -o ../coverage.json
+    - uv run coverage report --format=total > ../coverage-total.txt
+    - uv run coverage report
+    # Report-only mutation sample: link policy and webhook signature verification.
+    # mutmut's successful exit does not certify that every mutant was killed.
+    - echo "Mutation results are report-only; inspect mutation-results.txt for surviving or untested mutants."
+    - uv run mutmut run
+    - uv run mutmut export-cicd-stats
+    - uv run mutmut results --all true > ../mutation-results.txt
+    # Report-only, dated dependency scan of the backend runtime set. Rescan the final images before release.
+    - uv export --frozen --no-dev --no-emit-project --format requirements-txt --no-hashes > ../runtime-requirements.txt
+    - (date -u +"Backend runtime dependency audit %Y-%m-%dT%H:%MZ, ${CI_COMMIT_SHA}"; uv run pip-audit --no-deps --disable-pip -r ../runtime-requirements.txt 2>&1 || true) > ../dependency-audit-backend.txt
+    - cd ..
     - cp .ci/image-digests/backend .ci/backend-tested
   artifacts:
+    when: always
     reports:
-      junit: pytest.xml
+      junit: [pytest.xml, pytest-http.xml, pytest-safe-browsing.xml]
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
     paths:
       - .ci/backend-tested
+      - coverage.json
+      - coverage-total.txt
+      - coverage.xml
+      - mutation-results.txt
+      - dependency-audit-backend.txt
+      - openapi-draft.json
+      - backend/mutants/mutmut-cicd-stats.json
+  coverage: '/TOTAL\s+\d+\s+\d+\s+\d+\s+\d+\s+([\d.]+%)/'
 
 frontend-test:
   stage: test
@@ -230,6 +236,12 @@ frontend-test:
     - cd frontend
     - npm ci --cache .npm --prefer-offline
     - npm test
+    # Report-only, dated scans: the production asset set, then the full build toolchain.
+    - (date -u +"Frontend dependency audit %Y-%m-%dT%H:%MZ, ${CI_COMMIT_SHA}"; npm audit --omit=dev --package-lock-only || true; npm audit --package-lock-only || true) > ../dependency-audit-frontend.txt
+  artifacts:
+    when: always
+    paths:
+      - dependency-audit-frontend.txt
 
 .accessibility-test:
   extends: .mongo-service
@@ -242,25 +254,17 @@ frontend-test:
     PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
     PA11Y_URL: frontend:4343
-    SHRUNK_DB_HOST: mongo
-    SHRUNK_DB_PORT: 27017
-    SHRUNK_DB_NAME: shrunk_test
-    SHRUNK_REPLICA_SET_NAME: rs0
-    SHRUNK_FLASK_TESTING: 1
-    SHRUNK_DEV_LOGINS: 1
-    SHRUNK_SEED_DATABASE: 1
-    SHRUNK_SECRET_KEY: something_secret
-    FLASK_DEBUG: false
-    FLASK_APP: shrunk
   services:
     - *mongo_service
     - name: $SHRUNK_FRONTEND_TEST_IMAGE
       alias: frontend
     - name: $SHRUNK_BACKEND_TEST_IMAGE
       alias: backend
+      command: ["python", "scripts/write_test_config.py", "--profile", "accessibility", "--serve"]
   script: 
     - mkdir workspace
     - npm ci --prefix frontend/pa11y-ci --omit=dev --ignore-scripts
+    - PA11Y_THEME=${THEME} node frontend/pa11y-ci/check-layout.js
     - PA11Y_THEME=${THEME} sh frontend/pa11y-ci/entrypoint.sh --config frontend/pa11y-ci/.pa11yci.js
     - mkdir -p ".ci/tested-${THEME}"
     - cp .ci/image-digests/frontend .ci/image-digests/backend ".ci/tested-${THEME}/"
@@ -270,6 +274,7 @@ frontend-test:
       accessibility: workspace/accessibility-${THEME}.json
     paths:
       - workspace/accessibility-${THEME}.json
+      - workspace/layout-*-failure.png
 
 accessibility-test:
   extends: .accessibility-test
@@ -277,6 +282,7 @@ accessibility-test:
     paths:
       - workspace/accessibility-${THEME}.json
       - .ci/tested-${THEME}/
+      - workspace/layout-*-failure.png
   parallel:
     matrix:
       - THEME: light

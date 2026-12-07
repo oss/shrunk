@@ -1,0 +1,1626 @@
+import time
+import base64
+from datetime import datetime, timezone, timedelta
+import random
+import csv
+from typing import Any, Dict, Tuple
+
+from bson import ObjectId
+import pytest
+from httpx import Client
+
+from tests.util import dev_login, create_link, setup_guest_user, assert_not_500
+
+
+def test_create_link_expiration(http_client: Client) -> None:
+    """
+    Test that we can create a link with an expiration time.
+
+    With the implementation of verifying links with Google Safe Browsing API,
+    this test would fail due to the fact that the link expired too fast
+    because the API needed time to respond. If there were recent changes to
+    the link creation pipeline and this test fails, try increasing the link
+    expiration time so that links don't expire before they are tested.
+
+    """
+
+    with dev_login(http_client, "admin"):
+        # Create a link that expires 2 seconds in the future
+        expiration_time = datetime.now(timezone.utc) + timedelta(seconds=2)
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "long_url": "https://example.com",
+                "expiration_time": expiration_time.isoformat(),
+            },
+        )
+        assert resp.json() is not None
+
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+        alias0 = resp.json()["alias"]
+
+        # Check that alias0 redirects correctly
+        resp = http_client.get(f"/{alias0}")
+        assert resp.status_code == 302
+        assert resp.headers["Location"] == "https://example.com"
+
+        # Sleep 5 seconds
+        time.sleep(5)
+
+        # Check that alias0 no longer exists
+        resp = http_client.get(f"/{alias0}")
+        assert resp.status_code == 404
+
+        # Unset the link expiration time
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={
+                "expiration_time": None,
+            },
+        )
+        assert resp.status_code == 204
+
+        # Check that alias0 redirects correctly
+        resp = http_client.get(f"/{alias0}")
+        assert resp.status_code == 302
+        assert resp.headers["Location"] == "https://example.com"
+
+
+def test_create_link_org(http_client: Client) -> None:
+    """
+    Test that we can create a link with an organization as the owner.
+    """
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "testorg10"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org_id = resp.json()["id"]
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "long_url": "https://example.com",
+                "org_id": org_id,
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+        alias = resp.json()["alias"]
+
+        # Check that the link redirects correctly
+        resp = http_client.get(f"/{alias}")
+        assert resp.status_code == 302
+        assert resp.headers["Location"] == "https://example.com"
+
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert resp.json()["owner"]["_id"] == org_id
+        assert resp.json()["owner"]["type"] == "org"
+        assert resp.json()["owner"]["org_name"] == "testorg10"
+
+
+def test_get_link_transfer_permission_for_org_roles(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "transfer-permission-org"})
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        org_id = resp.json()["id"]
+
+        resp = http_client.put(f"/api/core/org/{org_id}/member/DEV_USER")
+        assert resp.status_code == 204
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={"long_url": "https://example.com", "org_id": org_id},
+        )
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        link_id = resp.json()["id"]
+
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        assert resp.json()["may_transfer"] is True
+
+    with dev_login(http_client, "user"):
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        assert resp.json()["may_transfer"] is True
+
+        resp = http_client.post(
+            "/api/core/link/transfer_bulk",
+            json={
+                "link_ids": [link_id],
+                "owner": {"_id": "DEV_FACSTAFF", "type": "netid"},
+            },
+        )
+        assert resp.status_code == 204
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        assert resp.json()["owner"]["_id"] == "DEV_FACSTAFF"
+        assert resp.json()["owner"]["type"] == "netid"
+
+
+def test_remove_acl_on_transfer_to_org(http_client: Client) -> None:
+    """Test that org is removed from viewers/editors when transferring link ownership from a user to an org."""
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "mycoolorg"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org_id = resp.json()["id"]
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+                "viewers": [
+                    {"_id": org_id, "type": "org"},
+                    {"_id": "DEV_test_user", "type": "netid"},
+                ],
+                "editors": [{"_id": org_id, "type": "org"}],
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+        resp = http_client.patch(f"/api/core/link/{link_id}", json={"owner": {"_id": org_id, "type": "org"}})
+        assert resp.status_code == 204
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.json() is not None
+        assert len(resp.json()["editors"]) == 0
+        assert len(resp.json()["viewers"]) == 1
+        assert resp.json()["viewers"][0]["_id"] == "DEV_test_user"
+
+
+def test_transfer_from_org_to_user(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "testorg"})
+        assert resp.status_code == 200
+        org_id = resp.json()["id"]
+
+        resp = http_client.put(
+            f"/api/core/org/{org_id}/member/DEV_USER",
+        )
+        assert resp.status_code == 204
+
+        resp = http_client.patch(
+            f"/api/core/org/{org_id}/member/DEV_USER",
+            json={"role": "admin"},
+        )
+        assert resp.status_code == 204
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "long_url": "https://example.com",
+                "org_id": org_id,
+            },
+        )
+        assert resp.json() is not None
+
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={"owner": {"_id": "DEV_USER", "type": "netid"}},
+        )
+        assert resp.status_code == 204
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 200
+        assert resp.json()["owner"]["_id"] == "DEV_USER"
+        assert resp.json()["owner"]["type"] == "netid"
+
+
+def test_create_link_bad_long_url(http_client: Client) -> None:
+    """Test that we cannot create a link with a banned long url."""
+
+    long_url = "https://example.com"
+    long_url_b32 = str(base64.b32encode(bytes(long_url, "utf8")), "utf8")
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.put(f"/api/core/role/blocked_url/entity/{long_url_b32}", json={})
+        assert resp.status_code == 204
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": long_url,
+            },
+        )
+        assert resp.status_code == 403
+
+
+def test_modify_link_bad_alias(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "title", "https://rutgers.edu")
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+        link_alias = resp.json()["alias"]
+
+        # Schema bounds apply before authorization; an existing alias is then refused without revealing it exists.
+        assert http_client.patch(f"/api/core/link/{link_id}", json={"alias": "test"}).status_code == 400
+        assert http_client.patch(f"/api/core/link/{link_id}", json={"alias": link_alias}).status_code == 403
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.patch(f"/api/core/link/{link_id}", json={"alias": "test"})
+        assert resp.status_code == 400
+
+        resp = http_client.patch(f"/api/core/link/{link_id}", json={"alias": link_alias})
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "ALIAS_TAKEN"
+
+
+def test_modify_link_bad_long_url(http_client: Client) -> None:
+    long_url = "https://example.com"
+    long_url_b32 = str(base64.b32encode(bytes(long_url, "utf8")), "utf8")
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.put(f"/api/core/role/blocked_url/entity/{long_url_b32}", json={})
+        assert resp.status_code == 204
+
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "title", "https://rutgers.edu")
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={
+                "long_url": long_url,
+            },
+        )
+        assert resp.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("long_url", "expected"),
+    [
+        ("google.com", False),
+        ("https://google.com", True),
+        ("example.com", False),
+        ("https://example.com", False),
+        ("https://example.com/path/to?some=thing", False),
+    ],
+)
+def test_validate_long_url(http_client: Client, long_url: str, expected: bool) -> None:
+    blocked_long_url = "https://example.com"
+    blocked_long_url_b32 = str(base64.b32encode(bytes(blocked_long_url, "utf8")), "utf8")
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.put(f"/api/core/role/blocked_url/entity/{blocked_long_url_b32}", json={})
+        assert resp.status_code == 204
+
+    long_url_b32 = str(base64.b32encode(bytes(long_url, "utf8")), "utf8")
+    with dev_login(http_client, "user"):
+        resp = http_client.get(f"/api/core/link/validate_long_url/{long_url_b32}")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert resp.json()["valid"] is expected
+
+
+@pytest.mark.parametrize(
+    ("alias", "expected"),
+    [
+        ("link", False),  # Endpoint name
+        ("abcdef123", True),  # Should be valid
+    ],
+)
+def test_validate_alias(http_client: Client, alias: str, expected: bool) -> None:
+    alias_b32 = str(base64.b32encode(bytes(alias, "utf8")), "utf8")
+    with dev_login(http_client, "user"):
+        resp = http_client.get(f"/api/core/link/validate_reserved_alias/{alias_b32}")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert resp.json()["valid"] is expected
+
+
+@pytest.mark.parametrize(
+    ("alias", "expected"),
+    [
+        (10, False),  # Wrong type
+        ("aaa", False),  # Too short
+        ("!!!!!!!!", False),  # Bad characters
+        ("!!!!32i5u!", False),  # Bad characters
+        ("asu3h@4th", False),  # Bad characters
+        ("asu3&*(%#@4", False),  # Bad characters
+        ("link", False),  # Endpoint name
+        ("abcdef123", True),
+        ("abc.def123", True),
+        ("abc-d123", True),
+        ("ab___23", True),
+        ("10asodiuhadoias", True),
+    ],
+)
+def test_create_bad_alias(http_client: Client, alias: str, expected: bool) -> None:
+    with dev_login(http_client, "power"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+                "alias": alias,
+            },
+        )
+
+        if expected:
+            assert resp.status_code == 201
+        else:
+            assert resp.status_code == 400
+
+
+def test_create_alias_no_power_user(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+                "alias": "hitestest",
+            },
+        )
+
+        assert resp.status_code == 403
+
+
+def test_link_not_owner(http_client: Client) -> None:
+    """Test that a link cannot be manipulated by a non-owner."""
+
+    # Create a link as DEV_ADMIN
+    with dev_login(http_client, "admin"):
+        # Create a link and get its ID
+        resp = create_link(http_client, "title", "https://example.com")
+        assert resp.json() is not None
+        assert 200 <= resp.status_code < 300
+        link_id = resp.json()["id"]
+
+    # Log in DEV_USER and check that we cannot view/edit the link or its alias
+    with dev_login(http_client, "user"):
+        # Check that we cannot get link info
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 403
+
+        # Check that we cannot get link visits
+        resp = http_client.get(f"/api/core/link/{link_id}/visits")
+        assert resp.status_code == 403
+
+        # Check that we cannot get link overall stats
+        resp = http_client.get(f"/api/core/link/{link_id}/stats")
+        assert resp.status_code == 403
+
+        # Check that we cannot get link visit stats
+        resp = http_client.get(f"/api/core/link/{link_id}/stats/visits")
+        assert resp.status_code == 403
+
+        # Check that we cannot get link GeoIP stats
+        resp = http_client.get(f"/api/core/link/{link_id}/stats/geoip")
+        assert resp.status_code == 403
+
+        # Check that we cannot get link browser stats
+        resp = http_client.get(f"/api/core/link/{link_id}/stats/browser")
+        assert resp.status_code == 403
+
+        # Check that we cannot clear visits
+        resp = http_client.post(f"/api/core/link/{link_id}/clear_visits")
+        assert resp.status_code == 403
+
+        # Check that we cannot delete the link
+        resp = http_client.request("DELETE", f"/api/core/link/{link_id}")
+        assert resp.status_code == 403
+
+
+def test_get_link_info_bad_id(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.get("/api/core/link/not_an_id")
+        assert resp.status_code == 404
+
+
+def test_get_link_nonexistent(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.get("/api/core/link/5fa30b6801cc0db00872569b")
+        assert resp.status_code == 404
+
+
+def test_modify_link_nonexistent(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.patch(
+            "/api/core/link/5fa30b6801cc0db00872569b",
+            json={
+                "title": "new title",
+            },
+        )
+        assert resp.status_code == 404
+
+
+def test_delete_link_nonexistent(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.request("DELETE", "/api/core/link/5fa30b6801cc0db00872569b")
+        assert resp.status_code == 404
+
+
+def test_clear_visits_nonexistent(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.post("/api/core/link/5fa30b6801cc0db00872569b/clear_visits")
+        assert resp.status_code == 404
+
+
+def test_get_deleted(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+        alias0 = resp.json()["alias"]
+
+        # Delete the link
+        resp = http_client.request("DELETE", f"/api/core/link/{link_id}")
+        assert resp.status_code == 204
+
+        # Check that the link info is no longer accessible
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 404
+
+    with dev_login(http_client, "admin"):
+        # Get the link info as admin, check that the alias exists
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+
+        info = resp.json()
+        assert info["alias"] == alias0
+        assert info["deleted"] is True
+
+
+def test_request_and_cancel_edit_access(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "title", "https://example.com")
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(f"/api/core/link/{link_id}/request_edit_access")
+        assert_not_500(resp)
+        assert resp.status_code == 204
+
+        resp = http_client.post(f"/api/core/link/{link_id}/cancel_request_edit_access")
+        assert_not_500(resp)
+        assert resp.status_code == 204
+
+
+def test_request_edit_access_org_owned_link_returns_clean_error(http_client: Client) -> None:
+    """request_edit_access assumes a single netid owner to email; for an
+    org-owned link it must return a clean 4xx, not crash."""
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "edit access org"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org_id = resp.json()["id"]
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={"title": "org link", "long_url": "https://example.com", "org_id": org_id},
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+        resp = http_client.post(f"/api/core/link/{link_id}/request_edit_access")
+        assert_not_500(resp)
+        assert resp.status_code == 400
+
+
+def test_pending_edit_access_requests_are_visible_to_owner(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "title", "https://example.com")
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(f"/api/core/link/{link_id}/request_edit_access")
+        assert resp.status_code == 204
+
+    with dev_login(http_client, "user"):
+        resp = http_client.get("/api/core/request/pending")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        pending_link_ids = [r["link_id"] for r in resp.json()["requests"]]
+        assert link_id in pending_link_ids
+
+
+def test_visits(http_client: Client) -> None:  # pylint: disable=too-many-statements
+    def assert_visits(url: str, total_visits: int, unique_visits: int) -> None:
+        resp = http_client.get(url)
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert resp.json()["total_visits"] == total_visits
+        assert resp.json()["unique_visits"] == unique_visits
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+        alias0 = resp.json()["alias"]
+
+        resp = http_client.get(f"/{alias0}")
+        assert resp.status_code == 302
+        resp = http_client.get(f"/{alias0}")
+        resp = http_client.get(f"/{alias0}")
+
+        # Get the link stats. Check that we have 3 visits and 1 unique visit
+        assert_visits(f"/api/core/link/{link_id}/stats", 3, 1)
+
+        # Get the anonymized visits, make sure they make sense
+        resp = http_client.get(f"/api/core/link/{link_id}/visits")
+        assert resp.status_code == 200
+        assert resp.headers["Content-Type"] == "text/csv"
+
+        csv_data = resp.content.decode("utf-8")
+
+        csv_reader = csv.DictReader(csv_data.splitlines())
+        rows = list(csv_reader)
+        assert len(rows) == 3
+        assert all(row["link_id"] == link_id for row in rows)
+        assert all(row["alias"] == alias0 for row in rows)
+
+        # Get the visit stats data
+        resp = http_client.get(f"/api/core/link/{link_id}/stats/visits")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert len(resp.json()["visits"]) == 1
+        assert resp.json()["visits"][0]["first_time_visits"] == 1
+        assert resp.json()["visits"][0]["all_visits"] == 3
+
+        resp = http_client.get(f"/api/core/link/{link_id}/stats/geoip")
+        assert resp.status_code == 200
+
+        resp = http_client.get(f"/api/core/link/{link_id}/stats/browser")
+        assert resp.status_code == 200
+
+        # Clear visits. Check that everything has gone back to 0
+        resp = http_client.post(f"/api/core/link/{link_id}/clear_visits")
+        assert resp.status_code == 204
+        assert_visits(f"/api/core/link/{link_id}/stats", 0, 0)
+
+        # When DNT is set, the right amount of unique visits are set
+        resp = http_client.get(f"/{alias0}", headers={"DNT": "1"})
+        assert resp.status_code == 302
+
+
+def test_create_link_acl(http_client: Client) -> None:  # pylint: disable=too-many-statements
+    """This test simulates the process of creating a link with ACL options and testing if the permissions works"""
+
+    with dev_login(http_client, "facstaff"):
+
+        def check_create(body: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
+            resp = http_client.post("/api/core/link", json=body)
+            assert resp.json() is not None
+            if "error" in resp.json():
+                return resp.json(), resp.status_code
+            link_id = resp.json()["id"]
+            status = resp.status_code
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.json() is not None
+            return resp.json(), status
+
+        # make sure Editors are viewers
+        link, status = check_create(
+            {
+                "title": "title",
+                "long_url": "https://example.com",
+                "editors": [{"_id": "DEV_ADMIN", "type": "netid"}],
+            }
+        )
+        assert 200 <= status < 300
+        assert len(link["editors"]) == 1
+
+        # viewer not editor
+        link, status = check_create(
+            {
+                "title": "title",
+                "long_url": "https://example.com",
+                "viewers": [{"_id": "DEV_ADMIN", "type": "netid"}],
+            }
+        )
+        assert 200 <= status < 300
+        assert len(link["viewers"]) == 1
+
+        # deduplicate
+        link, status = check_create(
+            {
+                "title": "title",
+                "long_url": "https://example.com",
+                "viewers": [
+                    {"_id": "DEV_ADMIN", "type": "netid"},
+                    {"_id": "DEV_ADMIN", "type": "netid"},
+                ],
+            }
+        )
+        assert 200 <= status < 300
+        assert len(link["viewers"]) == 2
+
+        # orgs must be objectid
+        link, status = check_create(
+            {
+                "title": "title",
+                "long_url": "https://example.com",
+                "viewers": [{"_id": "DEV_ADMIN", "type": "org"}],
+            }
+        )
+        assert status == 400
+        assert "error" in link
+
+        # orgs disallows invalid org
+        link, status = check_create(
+            {
+                "title": "title",
+                "long_url": "https://example.com",
+                "viewers": [{"_id": "5fbed163b7202e4c33f01a93", "type": "org"}],
+            }
+        )
+        assert status == 400
+        assert "error" in link
+
+        # org allows valid org
+        resp = http_client.post("/api/core/org", json={"name": "testorg11"})
+        assert resp.json() is not None
+        assert 200 <= resp.status_code <= 300
+        _id = resp.json()["id"]
+
+        link, status = check_create(
+            {
+                "title": "title",
+                "long_url": "https://example.com",
+                "viewers": [{"_id": _id, "type": "org"}],
+            }
+        )
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+
+
+def test_update_link_acl(http_client: Client) -> None:  # pylint: disable=too-many-statements
+    """This test simulates the process of creating a link with ACL options and testing if the permissions works"""
+
+    with dev_login(http_client, "facstaff"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={"title": "title", "long_url": "https://example.com"},
+        )
+        assert resp.json() is not None
+        assert 200 <= resp.status_code <= 300
+        link_id = resp.json()["id"]
+
+        def mod_acl(action: str, entry: Dict[str, Any], acl: str) -> Tuple[Dict[str, Any], int]:
+            resp = http_client.patch(
+                f"/api/core/link/{link_id}/acl",
+                json={"action": action, "acl": acl, "entry": entry},
+            )
+            if resp.status_code >= 400:
+                assert resp.json() is not None
+                return resp.json(), resp.status_code
+            status = resp.status_code
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.json() is not None
+            return resp.json(), status
+
+        owner = {"_id": "DEV_FACSTAFF", "type": "netid"}
+        person = {"_id": "DEV_roofus", "type": "netid"}
+        person2 = {"_id": "DEV_doofus", "type": "netid"}
+        inv_org = {"_id": "not_obj_id", "type": "org"}
+        inv_org2 = {"_id": "5fbed163b7202e4c33f01a93", "type": "org"}
+
+        # add viewer
+        link, status = mod_acl("add", person, "viewers")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+
+        # duplicates should be ignored
+        link, status = mod_acl("add", person, "viewers")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+
+        # should be unable to add owner
+        link, status = mod_acl("add", owner, "viewers")
+        print(link)
+        assert status == 204
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+
+        # remove viewer works
+        mod_acl("add", person2, "viewers")
+        link, status = mod_acl("remove", person, "viewers")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+        # assert correct one is removed
+        assert link["viewers"][0]["_id"] == person2["_id"]
+        mod_acl("remove", person2, "viewers")
+
+        # add editor adds viewer
+        link, status = mod_acl("add", person, "editors")
+        assert 200 <= status <= 300
+        assert len(link["editors"]) == 1
+        assert len(link["viewers"]) == 1
+        # remove viewer removes editor
+        link, status = mod_acl("remove", person, "viewers")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 0
+        assert len(link["editors"]) == 0
+
+        # remove editor doesn't remove viewer
+        mod_acl("add", person, "editors")
+        link, status = mod_acl("remove", person, "editors")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+        mod_acl("remove", person, "viewers")
+
+        # remove nonexistant doesn't throw exception
+        link, status = mod_acl("remove", person, "editors")
+        assert status < 500
+        assert len(link["viewers"]) == 0
+        assert len(link["editors"]) == 0
+        mod_acl("remove", person, "viewers")
+
+        # add org invalid id rejected
+        link, status = mod_acl("add", inv_org, "viewers")
+        assert status == 400
+
+        link, status = mod_acl("add", inv_org2, "viewers")
+        assert status == 400
+
+        # add valid org
+        resp = http_client.post("/api/core/org", json={"name": "testorg11"})
+        assert resp.json() is not None
+        assert 200 <= resp.status_code <= 300
+        org_id = resp.json()["id"]
+        link, status = mod_acl("add", {"_id": org_id, "type": "org"}, "viewers")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 1
+        assert len(link["editors"]) == 0
+
+        _, status = mod_acl("remove", {"_id": org_id, "type": "org"}, "viewers")
+        assert 200 <= status <= 300
+
+        # add owner doesn't actually add them to the list
+
+        link, status = mod_acl("add", {"_id": "DEV_FACSTAFF", "type": "netid"}, "editors")
+        assert 200 <= status <= 300
+        assert len(link["viewers"]) == 0
+        assert len(link["editors"]) == 0
+
+
+def test_acl(http_client: Client) -> None:  # pylint: disable=too-many-statements
+    link_id = ""
+    _alias = ""
+    with dev_login(http_client, "admin"):
+        # create org
+        resp = http_client.post("/api/core/org", json={"name": "testorg12"})
+        assert resp.json() is not None
+        assert 200 <= resp.status_code <= 300
+        org_id = resp.json()["id"]
+
+        # add whitelisted to it
+        netid = "DEV_FACSTAFF"  # todo, no whitelisted dev login
+        resp = http_client.put(f"/api/core/org/{org_id}/member/{netid}")
+        assert 200 <= resp.status_code <= 300
+
+        # create link with editor: user, viewer: org
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "testlink2333",
+                "long_url": "https://example.com",
+                "editors": [{"_id": "DEV_USER", "type": "netid"}],
+                "viewers": [{"_id": org_id, "type": "org"}],
+            },
+        )
+        assert resp.json() is not None
+        assert 200 <= resp.status_code <= 300
+        link_id = resp.json()["id"]
+        _alias = resp.json()["alias"]
+
+        resp = http_client.get(f"/api/core/link/{link_id}")
+
+    permissions_table = [
+        {
+            "user": "user",  # editor
+            "delete": False,
+            "delete_alias": False,
+            "clear_visits": False,
+            "update_url": True,
+            "update_acl": True,
+            "create_alias": True,
+            "get": True,
+            "view_stats": True,
+            "view_alias_stats": True,
+        },
+        {
+            "user": "facstaff",  # viewer (shared through org)
+            "delete": False,
+            "delete_alias": False,
+            "clear_visits": False,
+            "update_url": False,
+            "update_acl": False,
+            "create_alias": False,
+            "get": True,
+            "view_stats": True,
+            "view_alias_stats": True,
+        },
+        {
+            "user": "power",  # not shared
+            "delete": False,
+            "delete_alias": False,
+            "clear_visits": False,
+            "update_url": False,
+            "update_acl": False,
+            "create_alias": False,
+            "get": False,
+            "view_stats": False,
+            "view_alias_stats": False,
+        },
+    ]
+
+    def assert_access(desired, code):
+        if desired:
+            assert 200 <= code <= 300
+        else:
+            assert code == 403
+
+    for user in permissions_table:
+        print(user["user"])
+
+        with dev_login(http_client, user["user"]):
+            resp = http_client.request("DELETE", f"/api/core/link/{link_id}")
+            assert resp.status_code == 403
+
+            resp = http_client.post(f"/api/core/link/{link_id}/clear_visits")
+            assert resp.status_code == 403
+
+            resp = http_client.patch(
+                f"/api/core/link/{link_id}",
+                json={"long_url": "https://example.com?rand=" + str(random.randrange(0, 1000))},
+            )
+            assert_access(user["update_url"], resp.status_code)
+
+            resp = http_client.patch(
+                f"/api/core/link/{link_id}/acl",
+                json={
+                    "entry": {
+                        "_id": "DEV_roofus" + str(random.randrange(0, 1000)),
+                        "type": "netid",
+                    },
+                    "acl": "viewers",
+                    "action": "add",
+                },
+            )
+            assert_access(user["update_acl"], resp.status_code)
+
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert_access(user["get"], resp.status_code)
+
+            for endpoint in [
+                "stats",
+                "stats/browser",
+                "stats/geoip",
+                "stats/visits",
+                "visits",
+            ]:
+                resp = http_client.get(f"/api/core/link/{link_id}/{endpoint}")
+                assert_access(user["view_stats"], resp.status_code)
+
+    with dev_login(http_client, "admin"):
+        http_client.post(
+            "/api/core/link",
+            json={
+                "owner": {"_id": org_id, "type": "org"},
+            },
+        )
+    with dev_login(http_client, "user"):  # test user org member permissions
+        resp = http_client.request("DELETE", f"/api/core/link/{link_id}")
+        assert resp.status_code == 403
+
+        resp = http_client.post(f"/api/core/link/{link_id}/clear_visits")
+        assert resp.status_code == 403
+
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={"long_url": "https://example.com?rand=" + str(random.randrange(0, 1000))},
+        )
+        assert_access(True, resp.status_code)
+
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}/acl",
+            json={
+                "entry": {
+                    "_id": "DEV_roofus" + str(random.randrange(0, 1000)),
+                    "type": "netid",
+                },
+                "acl": "viewers",
+                "action": "add",
+            },
+        )
+
+        assert_access(True, resp.status_code)
+
+
+def test_case_sensitive_duplicate_aliases(http_client: Client) -> None:
+    """
+    Ban the future use of creating case-sensitive aliases
+    (https://gitlab.rutgers.edu/MaCS/OSS/shrunk/-/issues/205)
+    """
+
+    with dev_login(http_client, "admin"):
+        resp = create_link(http_client, "title", "https://playvalorant.com/", alias="VALORANT")
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        assert resp.json()["alias"] == "valorant"
+
+        resp = create_link(http_client, "title", "https://playvalorant.com/", alias="valorant")
+        assert resp.status_code == 400
+
+
+def test_revert_expiration_link(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        # Add link with expiration time set 2 seconds in the future
+        expiration_time = datetime.now(timezone.utc) + timedelta(seconds=2)
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://sample.com",
+                "expiration_time": expiration_time.isoformat(),
+            },
+        )
+        assert resp.json() is not None
+
+        assert resp.status_code == 201, "Failed to create link"
+        link_id = resp.json()["id"]
+
+        # Restore link
+        resp = http_client.post(f"/api/core/link/{link_id}/revert")
+        assert resp.status_code == 204, "Failed to restore link"
+
+        # Fetch link and ensure expiration time field is set to None
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.json() is not None
+        assert resp.status_code == 200, "Failed to fetch link"
+        assert resp.json()["expiration_time"] is None, "Expiration time is not None"
+
+
+def test_visit_link_from_alias_with_caps(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://sample.com",
+                "alias": "minecraft",
+            },
+        )
+
+        resp = http_client.get("/minecraft")
+        assert resp.status_code == 302
+        resp = http_client.get("/Minecraft")
+        assert resp.status_code == 302
+        resp = http_client.get("/MiNeCraft")
+        assert resp.status_code == 302
+
+
+def test_org_to_org_transfer(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        # Create two organizations
+        resp = http_client.post("/api/core/org", json={"name": "org1"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org1_id = resp.json()["id"]
+
+        resp = http_client.post("/api/core/org", json={"name": "org2"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org2_id = resp.json()["id"]
+
+        # Create a link owned by org1
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "long_url": "https://example.com",
+                "org_id": org1_id,
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+        # Transfer ownership to org2
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={"owner": {"_id": org2_id, "type": "org"}},
+        )
+        assert resp.status_code == 204
+
+        # Check that the link info reflects the new owner
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert resp.json()["owner"]["_id"] == org2_id
+        assert resp.json()["owner"]["type"] == "org"
+
+
+def test_owner_transfer(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "testorg"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org_id = resp.json()["id"]
+
+        resp = http_client.post("/api/core/org", json={"name": "testorg2"})
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        org2_id = resp.json()["id"]
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+                "org_id": org_id,
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+        http_client.post(f"/api/core/org/{org_id}/member/DEV_USER")
+
+    with dev_login(http_client, "user"):
+        # Attempt to transfer ownership to a user
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={"owner": {"_id": "DEV_USER", "type": "netid"}},
+        )
+        assert resp.status_code == 403
+
+        # test transfer to org that user is not a member of
+        resp = http_client.post("/api/core/link", json={"title": "title", "long_url": "https://example.com"})
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id2 = resp.json()["id"]
+
+        resp = http_client.patch(
+            f"/api/core/link/{link_id2}",
+            json={"owner": {"_id": org2_id, "type": "org"}},
+        )
+        assert resp.status_code == 403
+
+
+def test_editor_cannot_transfer_ownership(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+                "editors": [{"_id": "DEV_USER", "type": "netid"}],
+            },
+        )
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.patch(
+            f"/api/core/link/{link_id}",
+            json={"owner": {"_id": "DEV_USER", "type": "netid"}},
+        )
+        assert resp.status_code == 403
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.status_code == 200
+        assert resp.json()["owner"] == {"_id": "DEV_ADMIN", "type": "netid"}
+
+
+def test_bulk_transfer_to_netid(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.post("/api/core/link", json={"title": "one", "long_url": "https://example.com/one"})
+        assert resp.status_code == 201
+        link_id_one = resp.json()["id"]
+
+        resp = http_client.post("/api/core/link", json={"title": "two", "long_url": "https://example.com/two"})
+        assert resp.status_code == 201
+        link_id_two = resp.json()["id"]
+
+        resp = http_client.post(
+            "/api/core/link/transfer_bulk",
+            json={
+                "link_ids": [link_id_one, link_id_two],
+                "owner": {"_id": "DEV_FACSTAFF", "type": "netid"},
+            },
+        )
+        assert resp.status_code == 204
+
+    with dev_login(http_client, "admin"):
+        for link_id in [link_id_one, link_id_two]:
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.status_code == 200
+            assert resp.json()["owner"]["_id"] == "DEV_FACSTAFF"
+            assert resp.json()["owner"]["type"] == "netid"
+
+
+def test_bulk_transfer_fails_without_partial_update(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = http_client.post("/api/core/link", json={"title": "allowed", "long_url": "https://example.com/allowed"})
+        assert resp.status_code == 201
+        allowed_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(
+            "/api/core/link", json={"title": "forbidden", "long_url": "https://example.com/forbidden"}
+        )
+        assert resp.status_code == 201
+        forbidden_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link/transfer_bulk",
+            json={
+                "link_ids": [allowed_link_id, forbidden_link_id],
+                "owner": {"_id": "DEV_FACSTAFF", "type": "netid"},
+            },
+        )
+        assert resp.status_code == 403
+        assert forbidden_link_id in resp.json()["failed_ids"]
+
+        resp = http_client.get(f"/api/core/link/{allowed_link_id}")
+        assert resp.status_code == 200
+        assert resp.json()["owner"]["_id"] == "DEV_USER"
+        assert resp.json()["owner"]["type"] == "netid"
+
+
+def test_bulk_share_add_remove_and_idempotency(http_client: Client) -> None:
+    entry = {"_id": "DEV_FACSTAFF", "type": "netid"}
+    with dev_login(http_client, "user"):
+        link_ids = []
+        for suffix in ["one", "two"]:
+            resp = create_link(http_client, suffix, f"https://example.com/bulk-share-{suffix}")
+            assert resp.status_code == 201
+            assert resp.json() is not None
+            link_ids.append(resp.json()["id"])
+
+        add_body = {
+            "link_ids": link_ids,
+            "entry": entry,
+            "acl": "editors",
+            "action": "add",
+        }
+        assert http_client.post("/api/core/link/acl_bulk", json=add_body).status_code == 204
+        assert http_client.post("/api/core/link/acl_bulk", json=add_body).status_code == 204
+
+        for link_id in link_ids:
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.status_code == 200
+            assert resp.json() is not None
+            assert resp.json()["editors"].count(entry) == 1
+            assert resp.json()["viewers"].count(entry) == 1
+
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": link_ids,
+                "entry": entry,
+                "acl": "viewers",
+                "action": "remove",
+            },
+        )
+        assert resp.status_code == 204
+
+        for link_id in link_ids:
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.json() is not None
+            assert entry not in resp.json()["editors"]
+            assert entry not in resp.json()["viewers"]
+
+        owner_entry = {"_id": "DEV_USER", "type": "netid"}
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": link_ids,
+                "entry": owner_entry,
+                "acl": "viewers",
+                "action": "add",
+            },
+        )
+        assert resp.status_code == 204
+        for link_id in link_ids:
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.json() is not None
+            assert owner_entry not in resp.json()["viewers"]
+
+
+def test_bulk_share_organization_as_org_member(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "bulk share owner org"})
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        owner_org_id = resp.json()["id"]
+        assert http_client.put(f"/api/core/org/{owner_org_id}/member/DEV_USER").status_code == 204
+
+        resp = http_client.post("/api/core/org", json={"name": "bulk share collaborator org"})
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        collaborator_org_id = resp.json()["id"]
+
+        link_ids = []
+        for suffix in ["one", "two"]:
+            resp = http_client.post(
+                "/api/core/link",
+                json={
+                    "title": suffix,
+                    "long_url": f"https://example.com/org-bulk-share-{suffix}",
+                    "org_id": owner_org_id,
+                },
+            )
+            assert resp.status_code == 201
+            assert resp.json() is not None
+            link_ids.append(resp.json()["id"])
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": link_ids,
+                "entry": {"_id": collaborator_org_id, "type": "org"},
+                "acl": "viewers",
+                "action": "add",
+            },
+        )
+        assert resp.status_code == 204
+
+        for link_id in link_ids:
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.status_code == 200
+            assert resp.json() is not None
+            assert any(entry["_id"] == collaborator_org_id for entry in resp.json()["viewers"])
+
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": link_ids,
+                "entry": {"_id": str(ObjectId()), "type": "org"},
+                "acl": "viewers",
+                "action": "add",
+            },
+        )
+        assert resp.status_code == 400
+
+
+def test_bulk_actions_editor_and_global_admin_permissions(http_client: Client) -> None:
+    collaborator = {"_id": "DEV_FACSTAFF", "type": "netid"}
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "user owned", "https://example.com/admin-bulk-actions")
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        user_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": [user_link_id],
+                "entry": collaborator,
+                "acl": "viewers",
+                "action": "add",
+            },
+        )
+        assert resp.status_code == 204
+        assert http_client.post("/api/core/link/delete_bulk", json={"link_ids": [user_link_id]}).status_code == 204
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "editor link",
+                "long_url": "https://example.com/editor-bulk-actions",
+                "editors": [{"_id": "DEV_USER", "type": "netid"}],
+            },
+        )
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        editor_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": [editor_link_id],
+                "entry": collaborator,
+                "acl": "viewers",
+                "action": "add",
+            },
+        )
+        assert resp.status_code == 204
+
+        resp = http_client.post("/api/core/link/delete_bulk", json={"link_ids": [editor_link_id]})
+        assert resp.status_code == 403
+        assert resp.json() is not None
+        assert resp.json()["failed_ids"] == [editor_link_id]
+
+
+def test_bulk_share_fails_without_partial_update(http_client: Client) -> None:
+    entry = {"_id": "DEV_FACSTAFF", "type": "netid"}
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "allowed", "https://example.com/bulk-share-allowed")
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        allowed_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "admin"):
+        resp = create_link(http_client, "forbidden", "https://example.com/bulk-share-forbidden")
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        forbidden_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link/acl_bulk",
+            json={
+                "link_ids": [allowed_link_id, forbidden_link_id],
+                "entry": entry,
+                "acl": "editors",
+                "action": "add",
+            },
+        )
+        assert resp.status_code == 403
+        assert resp.json() is not None
+        assert resp.json()["failed_ids"] == [forbidden_link_id]
+
+        resp = http_client.get(f"/api/core/link/{allowed_link_id}")
+        assert resp.json() is not None
+        assert entry not in resp.json()["editors"]
+        assert entry not in resp.json()["viewers"]
+
+
+def test_bulk_delete_owned_links(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        link_ids = []
+        for suffix in ["one", "two", "unselected"]:
+            resp = create_link(http_client, suffix, f"https://example.com/bulk-delete-{suffix}")
+            assert resp.status_code == 201
+            assert resp.json() is not None
+            link_ids.append(resp.json()["id"])
+
+        resp = http_client.post("/api/core/link/delete_bulk", json={"link_ids": link_ids[:2]})
+        assert resp.status_code == 204
+
+    with dev_login(http_client, "admin"):
+        for link_id in link_ids[:2]:
+            resp = http_client.get(f"/api/core/link/{link_id}")
+            assert resp.status_code == 200
+            assert resp.json() is not None
+            assert resp.json()["deleted"] is True
+            assert resp.json()["deletion_info"]["deleted_by"] == "DEV_USER"
+            assert resp.json()["deletion_info"]["delete_time"] is not None
+
+        resp = http_client.get(f"/api/core/link/{link_ids[2]}")
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        assert resp.json()["deleted"] is False
+
+
+def test_bulk_delete_org_permissions(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = http_client.post("/api/core/org", json={"name": "bulk delete org"})
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        org_id = resp.json()["id"]
+        assert http_client.put(f"/api/core/org/{org_id}/member/DEV_USER").status_code == 204
+
+        resp = http_client.post(
+            "/api/core/link",
+            json={"title": "org link", "long_url": "https://example.com/org-delete", "org_id": org_id},
+        )
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post("/api/core/link/delete_bulk", json={"link_ids": [link_id]})
+        assert resp.status_code == 403
+        assert resp.json() is not None
+        assert resp.json()["failed_ids"] == [link_id]
+
+    with dev_login(http_client, "admin"):
+        assert http_client.patch(f"/api/core/org/{org_id}/member/DEV_USER", json={"role": "admin"}).status_code == 204
+
+    with dev_login(http_client, "user"):
+        assert http_client.post("/api/core/link/delete_bulk", json={"link_ids": [link_id]}).status_code == 204
+
+
+def test_bulk_delete_fails_without_partial_update(http_client: Client) -> None:
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "allowed", "https://example.com/bulk-delete-allowed")
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        allowed_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "admin"):
+        resp = create_link(http_client, "forbidden", "https://example.com/bulk-delete-forbidden")
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        forbidden_link_id = resp.json()["id"]
+
+    with dev_login(http_client, "user"):
+        resp = http_client.post(
+            "/api/core/link/delete_bulk",
+            json={"link_ids": [allowed_link_id, forbidden_link_id]},
+        )
+        assert resp.status_code == 403
+        assert resp.json() is not None
+        assert resp.json()["failed_ids"] == [forbidden_link_id]
+
+        resp = http_client.get(f"/api/core/link/{allowed_link_id}")
+        assert resp.status_code == 200
+        assert resp.json() is not None
+        assert resp.json()["deleted"] is False
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "error_message"),
+    [
+        ("acl_bulk", "Unable to share one or more links."),
+        ("delete_bulk", "Unable to delete one or more links."),
+    ],
+)
+def test_bulk_link_actions_validate_link_ids(http_client: Client, endpoint: str, error_message: str) -> None:
+    with dev_login(http_client, "user"):
+        resp = create_link(http_client, "validation", f"https://example.com/{endpoint}-validation")
+        assert resp.status_code == 201
+        assert resp.json() is not None
+        link_id = resp.json()["id"]
+
+        extra_fields = {}
+        if endpoint == "acl_bulk":
+            extra_fields = {
+                "entry": {"_id": "DEV_FACSTAFF", "type": "netid"},
+                "acl": "viewers",
+                "action": "add",
+            }
+
+        for body in [{}, {"link_ids": [link_id], **extra_fields, "unexpected": True}]:
+            assert http_client.post(f"/api/core/link/{endpoint}", json=body).status_code == 400
+
+        for link_ids in [[], [link_id, link_id]]:
+            resp = http_client.post(
+                f"/api/core/link/{endpoint}",
+                json={"link_ids": link_ids, **extra_fields},
+            )
+            assert resp.status_code == 400
+
+        invalid_id = "not-an-object-id"
+        resp = http_client.post(
+            f"/api/core/link/{endpoint}",
+            json={"link_ids": [invalid_id], **extra_fields},
+        )
+        assert resp.status_code == 403
+        assert resp.json() == {"errors": [error_message], "failed_ids": [invalid_id]}
+
+        missing_id = str(ObjectId())
+        resp = http_client.post(
+            f"/api/core/link/{endpoint}",
+            json={"link_ids": [missing_id], **extra_fields},
+        )
+        assert resp.status_code == 403
+        assert resp.json() == {"errors": [error_message], "failed_ids": [missing_id]}
+
+
+def test_create_link_as_guest(http_client: Client) -> None:
+    """Test that a guest link is automatically owned by the guest user's org."""
+
+    org_id = setup_guest_user(http_client)
+    with dev_login(http_client, "guest"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+            },
+        )
+        assert resp.json() is not None
+
+        assert resp.status_code == 201
+
+        link_id = resp.json()["id"]
+        resp = http_client.get(f"/api/core/link/{link_id}")
+        assert resp.json() is not None
+        assert resp.status_code == 200
+        assert resp.json()["owner"]["_id"] == org_id
+        assert resp.json()["owner"]["type"] == "org"
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("?param1=value1", "https://example.com?param1=value1"),
+        (
+            "?param1=value1&param2=value2",
+            "https://example.com?param1=value1&param2=value2",
+        ),
+        ("", "https://example.com"),
+        ("?mid=1&uid=2", "https://example.com"),
+        ("?uid=1&amp;hello=123", "https://example.com?hello=123"),
+        ("?mid=12345", "https://example.com"),
+    ],
+)
+def test_link_redirect_query_params(http_client: Client, query: str, expected: str) -> None:
+    """Test that query parameters are preserved during link redirection."""
+
+    with dev_login(http_client, "admin"):
+        resp = http_client.post(
+            "/api/core/link",
+            json={
+                "title": "title",
+                "long_url": "https://example.com",
+            },
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        alias = resp.json()["alias"]
+
+    resp = http_client.get(f"/{alias}{query}")
+    assert resp.status_code == 302
+    redirected_url = resp.headers["Location"]
+    assert redirected_url == expected
+
+
+def test_create_second_link_with_deleted_alias(http_client: Client) -> None:
+    with dev_login(http_client, "admin"):
+        resp = create_link(
+            http_client,
+            "title",
+            "https://www.instagram.com/reel/DV9CIqegXN_/?igsh=cTB6bnYxdHF3NHYz",
+            alias="funny",
+        )
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        link_id = resp.json()["id"]
+
+        resp = http_client.request("DELETE", f"/api/core/link/{link_id}")
+        assert resp.status_code == 204
+
+        # Create a new link with the same alias
+        resp = create_link(http_client, "new title", "https://example.com", alias="funny")
+        assert resp.json() is not None
+        assert resp.status_code == 201
+        assert resp.json()["alias"] == "funny"

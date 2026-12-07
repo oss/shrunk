@@ -13,6 +13,7 @@ __all__ = [
     "LinkIsPendingOrRejected",
     "OrgOwnedLinkNotSupported",
     "BulkLinkValidationError",
+    "OrganizationCreationFailed",
 ]
 
 
@@ -52,6 +53,10 @@ class SecurityRiskDetected(ShrunkException):
     """Raised when a link has been detected to be a security risk"""
 
 
+class SecurityServiceUnavailable(ShrunkException):
+    """A required destination security check could not be completed."""
+
+
 class InvalidStateChange(ShrunkException):
     """
     Raised when someone changes a state of an entity incorrectly,
@@ -75,3 +80,15 @@ class NotUserOrOrg(ShrunkException, ValueError):
 class OrgOwnedLinkNotSupported(ShrunkException):
     """Raised when an operation that assumes a single netid owner (e.g.
     requesting edit access) is attempted on a link owned by an org."""
+
+
+class LastOrganizationAdmin(ShrunkException):
+    """A membership change would remove an organization's final administrator."""
+
+
+class GuestMembershipConflict(ShrunkException):
+    """A guest already belongs to an active organization."""
+
+
+class OrganizationCreationFailed(ShrunkException):
+    """An organization could not be inserted."""

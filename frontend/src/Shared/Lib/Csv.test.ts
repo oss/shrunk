@@ -15,12 +15,15 @@ it('downloads the visits CSV as a blob with a link-specific filename', async () 
       new Response(contents, { headers: { 'Content-Type': 'text/csv' } }),
   );
   vi.stubGlobal('fetch', fetchMock);
-  await downloadVisits('link-id');
+  await downloadVisits('665200000000000000000001');
   expect(fetchMock).toHaveBeenCalledWith(
-    '/api/core/link/link-id/visits',
+    '/api/core/link/665200000000000000000001/visits',
     expect.any(Object),
   );
-  expect(downloadBlob).toHaveBeenCalledWith('link-id.csv', expect.any(Blob));
+  expect(downloadBlob).toHaveBeenCalledWith(
+    '665200000000000000000001.csv',
+    expect.any(Blob),
+  );
   const blob = vi.mocked(downloadBlob).mock.calls[0][1];
   expect(await blob.text()).toBe(contents);
 });

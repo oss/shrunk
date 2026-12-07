@@ -207,6 +207,7 @@ class AccessTokenDocument(TypedDict):
     lookup_key: str
     created_by: str
     created_date: datetime
+    expires_at: NotRequired[datetime]
     permissions: List[str]
     deleted: bool
     deleted_by: Optional[str]

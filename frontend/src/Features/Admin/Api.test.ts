@@ -151,6 +151,37 @@ describe('admin API response validation', () => {
     { pendingLinks: {} },
     { pendingLinks: [null] },
     { pendingLinks: [{}] },
+    {
+      pendingLinks: [
+        {
+          _id: 'id',
+          title: 'Title',
+          long_url: 'https://example.com',
+          netid: 'legacy',
+          owner: { _id: {}, type: 'netid' },
+        },
+      ],
+    },
+    {
+      pendingLinks: [
+        {
+          _id: 'id',
+          title: 'Title',
+          long_url: 'https://example.com',
+          owner: { _id: 1, type: 'netid' },
+        },
+      ],
+    },
+    {
+      pendingLinks: [
+        {
+          _id: 'id',
+          title: 'Title',
+          long_url: 'https://example.com',
+          owner: { _id: 'id', type: 'other' },
+        },
+      ],
+    },
   ])('rejects a malformed pending-links response: %j', async (body) => {
     mockResponse(body);
 
@@ -158,6 +189,24 @@ describe('admin API response validation', () => {
       'Invalid pending links response',
     );
   });
+
+  it.each([
+    { netid: 'legacyuser' },
+    { owner: { _id: 'currentuser', type: 'netid' } },
+    { owner: { _id: '665700000000000000000001', type: 'org' } },
+  ])(
+    'accepts a pending link with current or legacy ownership: %j',
+    async (owner) => {
+      const link = {
+        _id: 'pending-id',
+        title: 'Pending',
+        long_url: 'https://example.com',
+        ...owner,
+      };
+      mockResponse({ pendingLinks: [link] });
+      await expect(getPendingLinks()).resolves.toEqual([link]);
+    },
+  );
 
   it('rejects a malformed pending-link count', async () => {
     mockResponse({ pending_links_count: '1' });

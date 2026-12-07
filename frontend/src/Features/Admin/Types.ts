@@ -25,7 +25,8 @@ export interface PendingLink {
    * Owner of the pending link
    * @property
    */
-  owner: { _id: string; type: 'netid' | 'org' };
+  netid?: string;
+  owner?: { _id: string; type: 'netid' | 'org' };
 }
 
 /**

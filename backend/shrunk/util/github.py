@@ -1,81 +1,94 @@
-import os
+"""Download a complete Outlook release before replacing the published assets."""
+
+from io import BytesIO
+from contextlib import contextmanager
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
+import fcntl
+import logging
 import shutil
-import glob
-import sys
-
+import stat
+import tempfile
+from zipfile import ZipFile
+from uuid import uuid4
 import requests
+from shrunk.settings import Settings
 
-# /var/www/shrunk should exist beforehand and permissions must be given so that
-# it's readable and writeable by the script executioner.
+RELEASE_URL = "https://api.github.com/repos/oss/Shrunk-Outlook-Add-In/releases/latest"
+HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 
 
-def pull_outlook_assets_from_github():
-    URL = "https://api.github.com/repos/oss/Shrunk-Outlook-Add-In/releases/latest"
-    dirs = ["dev", "prod"]  # where to extract the prod and dev assets to
-    var_folder = "/var/www/shrunk/outlook/"
+def extract_assets(content: bytes, destination: Path) -> None:
+    with ZipFile(BytesIO(content)) as archive:
+        for member in archive.infolist():
+            path = PurePosixPath(member.filename)
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or "\\" in member.filename
+                or stat.S_ISLNK(member.external_attr >> 16)
+            ):
+                raise ValueError("Unsafe Outlook archive member")
+        archive.extractall(destination)
 
-    for dir_dist in dirs:
-        path = os.path.join(var_folder, dir_dist + "/*")
-        files = glob.glob(path)
-        for f in files:
-            os.remove(f)
 
-    response = requests.get(
-        URL,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-        timeout=30,
-    )
+def published_assets(root: Path) -> Path:
+    current = root / "current"
+    return current.resolve() if current.is_symlink() else root
 
-    if response.status_code == 200:
-        print("Successfully retrieved data")
-        data = response.json()
-        tagname = data["tag_name"]
-        asset_url = data["assets_url"]
-    else:
-        print("Failed to retrieve data")
-        return
 
-    print(f"Downloading assets of latest release... {tagname}")
-    assets_response = requests.get(
-        asset_url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-        timeout=30,
-    )
+@contextmanager
+def asset_publication_lock(root: Path, *, shared: bool = False) -> Iterator[None]:
+    # Readers hold this only through file open; downloads use a separate lock.
+    with (root / ".publication.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield
 
-    asset_zip_names = []
-    asset_zip_urls = []
 
-    for asset in assets_response.json():
-        asset_zip_names.append(asset["name"])
-        asset_zip_urls.append(asset["browser_download_url"])
-
-    if len(asset_zip_names) != len(asset_zip_urls):
-        print("Error: Number of asset zip names does not match number of asset zip urls")
-        sys.exit(1)
-
-    for url in asset_zip_urls:
-        print(f"Downloading asset from {url}")
-        asset_response = requests.get(url, allow_redirects=True, timeout=60)
-        filename = url.split("/")[-1]
-        filename_path = os.path.join("/tmp/shrunk", filename)
-
-        with open(filename_path, "wb") as fh:
-            fh.write(asset_response.content)
-        print(f"Downloaded asset from {url} to {filename_path}")
-
-        for asset in asset_zip_names:
-            is_dev = "dev" in asset
-            folder = "dev" if is_dev else "prod"
-            print(f"Unzipping {asset}")
-            shutil.unpack_archive(asset, os.path.join(var_folder, folder))
-            print(f"Unzipped {asset}")
+def pull_outlook_assets_from_github(settings: Settings, *, logger: logging.Logger) -> None:
+    root = settings.outlook_assets_dir
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".update.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with tempfile.TemporaryDirectory(prefix=".outlook-staging-", dir=root) as work:
+            workspace = Path(work)
+            staged = workspace / "assets"
+            for environment in ("dev", "prod"):
+                (staged / environment).mkdir(parents=True)
+            release = requests.get(RELEASE_URL, headers=HEADERS, timeout=30)
+            release.raise_for_status()
+            assets = requests.get(release.json()["assets_url"], headers=HEADERS, timeout=30)
+            assets.raise_for_status()
+            environments = set()
+            for asset in assets.json():
+                environment = "dev" if "dev" in asset["name"] else "prod"
+                downloaded = requests.get(asset["browser_download_url"], allow_redirects=True, timeout=60)
+                downloaded.raise_for_status()
+                extract_assets(downloaded.content, staged / environment)
+                environments.add(environment)
+            if environments != {"dev", "prod"} or any(not any((staged / env).iterdir()) for env in environments):
+                raise ValueError("Outlook release must contain development and production assets")
+            releases = root / ".releases"
+            releases.mkdir(exist_ok=True)
+            generation = releases / uuid4().hex
+            staged.rename(generation)
+            try:
+                with asset_publication_lock(root):
+                    previous = published_assets(root)
+                    pointer = workspace / "current"
+                    pointer.symlink_to(generation.relative_to(root), target_is_directory=True)
+                    pointer.replace(root / "current")
+            except BaseException:
+                shutil.rmtree(generation)
+                raise
+            with asset_publication_lock(root):
+                for old in releases.iterdir():
+                    if old not in {generation, previous} and old.is_dir():
+                        shutil.rmtree(old)
+            logger.info("Updated Outlook assets", extra={"release": release.json().get("tag_name", "")})
 
 
 if __name__ == "__main__":
-    pull_outlook_assets_from_github()
+    from shrunk.settings import load_settings
+
+    pull_outlook_assets_from_github(load_settings(), logger=logging.getLogger("shrunk"))

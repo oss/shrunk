@@ -60,10 +60,9 @@ function PendingLinkRow(props: PendingRowProps) {
       <div className="min-w-0 space-y-1">
         <p className="font-semibold">{document.title}</p>
         <p className="text-sm text-muted-foreground">
-          {document.owner.type === 'netid'
-            ? 'Owner NetID'
-            : 'Owner organization'}
-          : {document.owner._id}
+          {document.owner
+            ? `${document.owner.type === 'netid' ? 'Owner NetID' : 'Owner organization'}: ${document.owner._id}`
+            : `NetID of owner: ${document.netid}`}
         </p>
         <p className="text-sm break-all text-muted-foreground">
           long url:{' '}

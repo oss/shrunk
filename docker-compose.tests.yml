@@ -1,14 +1,18 @@
 services:
   backend-test:
-    build: ./backend
-    command: python -m pytest tests
+    build:
+      context: ./backend
+      target: test
+    command:
+      - sh
+      - -c
+      - >-
+        python scripts/write_test_config.py --output /tmp/shrunk-test.env --db-host mongodb-test --db-port 27018 &&
+        TZ=UTC python -m pytest tests --config /tmp/shrunk-test.env --offline-integrations -m "not http and not slow" &&
+        TZ=UTC python -m pytest tests --config /tmp/shrunk-test.env --offline-integrations -m "http and not slow" --no-cov
     volumes:
-      - ./test.env:/usr/shrunk/backend/.env
-      - ./backend:/usr/shrunk/backend
-      - backend_venv:/usr/shrunk/backend/.venv
+      - ./frontend/httpd:/usr/shrunk/frontend/httpd:ro
     working_dir: /usr/shrunk/backend
-    env_file:
-      - ./test.env
     depends_on:
       mongodb-test:
         condition: service_healthy
@@ -37,6 +41,3 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
-
-volumes:
-  backend_venv:

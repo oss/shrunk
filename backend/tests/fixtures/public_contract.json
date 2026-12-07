@@ -1,0 +1,330 @@
+{
+  "profile": "Flags disabled; MOTD Welcome; healthy mocked database; request ID parity",
+  "cases": [
+    {
+      "method": "GET",
+      "path": "/api/core/health",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "3",
+      "json": {}
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/core/health",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "3",
+      "body": ""
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/core/health",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "0",
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/core/health",
+      "status": 405,
+      "content_type": "application/json",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "103",
+      "json": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "This action is not available for this resource."
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/core/ready",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "3",
+      "json": {}
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/core/ready",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "3",
+      "body": ""
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/core/ready",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "0",
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/core/ready",
+      "status": 405,
+      "content_type": "application/json",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "103",
+      "json": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "This action is not available for this resource."
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/core/enabled",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "102",
+      "json": {
+        "devLogins": false,
+        "domains": false,
+        "googleSafeBrowsing": false,
+        "trackingPixel": false
+      }
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/core/enabled",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "102",
+      "body": ""
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/core/enabled",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "0",
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/core/enabled",
+      "status": 405,
+      "content_type": "application/json",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "103",
+      "json": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "This action is not available for this resource."
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/core/admin/app-version",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "20",
+      "json": {
+        "version": "3.3.0"
+      }
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/core/admin/app-version",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "20",
+      "body": ""
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/core/admin/app-version",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "0",
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/core/admin/app-version",
+      "status": 405,
+      "content_type": "application/json",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "103",
+      "json": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "This action is not available for this resource."
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/core/motd",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        ""
+      ],
+      "content_length": "7",
+      "body": "Welcome"
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/core/motd",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        ""
+      ],
+      "content_length": "7",
+      "body": ""
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/core/motd",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "0",
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/core/motd",
+      "status": 405,
+      "content_type": "application/json",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "103",
+      "json": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "This action is not available for this resource."
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/core/release-notes",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "40645",
+      "json_sha256": "58c7d6b12390b7bd6781d3edfc54dbe29fccdcfc6f1215b454792927ca0bb4ce"
+    },
+    {
+      "method": "HEAD",
+      "path": "/api/core/release-notes",
+      "status": 200,
+      "content_type": "application/json",
+      "allow": [
+        ""
+      ],
+      "content_length": "40645",
+      "body": ""
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/api/core/release-notes",
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "0",
+      "body": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/core/release-notes",
+      "status": 405,
+      "content_type": "application/json",
+      "allow": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ],
+      "content_length": "103",
+      "json": {
+        "error": {
+          "code": "METHOD_NOT_ALLOWED",
+          "message": "This action is not available for this resource."
+        }
+      }
+    }
+  ]
+}

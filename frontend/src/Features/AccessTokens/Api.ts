@@ -1,4 +1,4 @@
-import { api } from '@/Shared/Lib/Http';
+import { api, objectIdPath } from '@/Shared/Lib/Http';
 import { AccessTokenData } from '@/Features/AccessTokens/Types';
 
 export async function getValidAccessTokenPermissions(): Promise<string[]> {
@@ -28,11 +28,11 @@ export async function getAccessTokens(
   organizationId: string,
 ): Promise<AccessTokenData[]> {
   const data = await api<{ tokens: AccessTokenData[] }>(
-    `org/${organizationId}/access_token`,
+    `org/${objectIdPath(organizationId)}/access_token`,
   );
   return data.tokens;
 }
 
 export async function deleteToken(tokenId: string): Promise<void> {
-  await api(`org/access_token/${tokenId}`, { method: 'DELETE' });
+  await api(`org/access_token/${objectIdPath(tokenId)}`, { method: 'DELETE' });
 }

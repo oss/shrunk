@@ -22,29 +22,26 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "flask>=3.1.3",
-    "flask-sso>=0.4.0",
-    "flask-mailman>=1.1.1",
-    "jinja2>=3.1.6",
-    "werkzeug>=3.1.8",
+    "werkzeug>=3.1.9",
     "itsdangerous>=2.2.0",
-    "pymongo>=4.16.0",
+    "pymongo>=4.19.0",
     "geoip2>=5.2.0",
     "httpagentparser>=1.9.9",
     "click>=8.3.2",
     "python-ldap>=3.4.4,<4",
     "jsonschema>=4.26.0",
-    "backports-datetime-fromisoformat>=2.0.3",
     "six>=1.16.0,<2",
     "requests>=2.33.1",
-    "backports_datetime_fromisoformat>=2.0.3",
     "segno>=1.6.1,<2",
-    "pillow>=12.2.0",
+    "pillow>=13.0.0",
     "argon2-cffi>=25.1.0",
     "MarkupSafe>=3.0.3",
     "mkdocs>=1.6.1",
-    "uwsgi>=2.0.31",
     "pymongo-migrate>=1.0.0",
+    "fastapi>=0.142.2",
+    "pydantic>=2.13.5",
+    "pydantic-settings>=2.15.0",
+    "uvicorn>=0.54.0",
 ]
 
 [project.urls]
@@ -60,12 +57,15 @@ source-exclude = [
 ]
 source-include = [
     "shrunk/**/*.py",
+    "shrunk/static/data/*.json",
+    "shrunk/static/html/**/*.html",
+    "shrunk/static/txt/**/*.txt",
+    "shrunk/static/img/*.gif",
     "shrunk/static/img/*.ico",
     "shrunk/static/img/*.png",
     "shrunk/static/dist/*.js",
     "shrunk/static/dist/*.css",
     "shrunk/static/dist/*.html",
-    "shrunk/templates/*.html",
     "shrunk/static/webpack-stats.json/**",
 ]
 wheel-exclude = [
@@ -87,9 +87,11 @@ dev = [
     "flake8-pyproject>=1.2.4",
     "flake8-pytest-style>=2.2.0",
     "flake8-quotes>=3.4.0",
+    "httpx>=0.28.1",
+    "mutmut>=3.8.0",
     "mypy>=1.20.2",
+    "pip-audit>=2.10.1",
     "pylint>=4.0.5",
-    "pylint-flask>=0.6",
     "pylint-junit>=0.3.5",
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
@@ -118,7 +120,26 @@ console_output_style = "count"
 testpaths = ["tests"]
 markers = [
     "slow: marks tests as slow",
+    "mongo: requires a MongoDB test database",
+    "http: starts or targets an HTTP server",
+    "system: exercises production or proxy infrastructure",
 ]
+
+[tool.coverage.run]
+branch = true
+patch = ["subprocess"]
+sigterm = true
+source = ["shrunk"]
+
+[tool.mutmut]
+source_paths = ["shrunk"]
+only_mutate = ["shrunk/client/link_policy.py", "shrunk/util/verification.py"]
+pytest_add_cli_args_test_selection = ["tests/links/test_link_policy.py", "tests/infrastructure/test_verification.py"]
+pytest_add_cli_args = ["--no-cov"]
+use_setproctitle = false
+# Skip diagnostics, exception wording, and equivalent codec-name spellings.
+do_not_mutate_patterns = ['logger\.\w+\(', 'logging\.getLogger\(', 'raise ValueError\(', 'encode\("utf-8"\)']
+on_dependency_change = "rerun"
 
 [tool.ruff]
 line-length = 120

@@ -60,6 +60,12 @@
       ],
       "improvements": [
         {
+          "text": "A one-time sign-in is required when moving to the FastAPI backend; existing access tokens remain active",
+          "contributors": [
+            "jds508"
+          ]
+        },
+        {
           "text": "Added a card skeleton for the organization overview tab",
           "contributors": [
             "jds508"

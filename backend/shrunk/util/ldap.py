@@ -1,11 +1,10 @@
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, cast
+from shrunk.settings import Settings, get_settings
 
-import os
+from collections.abc import Callable
+from typing import Dict, List, Optional, Tuple, cast
+
 import ldap
-from flask import current_app
-
-if TYPE_CHECKING:
-    from shrunk.client import ShrunkClient
+import logging
 
 __all__ = ["is_valid_netid", "query_given_name", "is_university_guest"]
 
@@ -14,43 +13,64 @@ def _validate_netid_chars(netid: str) -> bool:
     return netid.isalnum()
 
 
-def _query_netid(netid: str) -> Optional[List[Tuple[str, Dict[str, List[bytes]]]]]:
+def _query_netid(
+    netid: str, *, settings: Settings | None = None, logger: logging.Logger | None = None
+) -> Optional[List[Tuple[str, Dict[str, List[bytes]]]]]:
     if not _validate_netid_chars(netid):
         return None
 
-    ldap_uri = os.getenv("SHRUNK_LDAP_URI")
+    settings = settings or get_settings()
+    logger = logger or logging.getLogger("shrunk")
+    ldap_uri = settings.ldap_uri
     if not ldap_uri:
         return None
 
     conn = ldap.initialize(ldap_uri)
     try:
-        conn.simple_bind_s(os.getenv("SHRUNK_LDAP_BIND_DN", ""), os.getenv("SHRUNK_LDAP_CRED", ""))
-        query = os.getenv("SHRUNK_LDAP_QUERY_STR", "").format(netid)
-        res = conn.search_s(os.getenv("SHRUNK_LDAP_BASE_DN", ""), ldap.SCOPE_ONELEVEL, query)  # pyright: ignore[reportAttributeAccessIssue]  # pylint: disable=no-member
+        conn.set_option(ldap.OPT_NETWORK_TIMEOUT, 5.0)
+        conn.set_option(ldap.OPT_TIMEOUT, 5.0)
+        conn.simple_bind_s(settings.ldap_bind_dn, settings.ldap_cred.get_secret_value())
+        query = settings.ldap_query_str.format(netid)
+        res = conn.search_s(settings.ldap_base_dn, ldap.SCOPE_ONELEVEL, query)  # pyright: ignore[reportAttributeAccessIssue]  # pylint: disable=no-member
         return cast(List[Tuple[str, Dict[str, List[bytes]]]], res)
     except ldap.INVALID_CREDENTIALS:  # pyright: ignore[reportAttributeAccessIssue]  # pylint: disable=no-member
-        current_app.logger.error("could not bind to LDAP server!")
+        logger.error("could not bind to LDAP server!")
         return None
     except ldap.SERVER_DOWN:  # pyright: ignore[reportAttributeAccessIssue]  # pylint: disable=no-member
-        current_app.logger.error(f"LDAP server down: could not validate {netid}")
+        logger.error(f"LDAP server down: could not validate {netid}")
         return None
+    except ldap.TIMEOUT:
+        logger.warning("LDAP lookup timed out")
+        return None
+    finally:
+        try:
+            conn.unbind_s()
+        except ldap.LDAPError:
+            logger.debug("LDAP connection was already closed")
 
 
-def is_valid_netid(netid: str) -> bool:
-    if bool(int(os.getenv("SHRUNK_DEV_LOGINS", "0"))) and netid.upper().startswith("DEV_"):
+def is_valid_netid(
+    netid: str,
+    *,
+    user_exists: Callable[[str], bool] | None = None,
+    settings: Settings | None = None,
+    logger: logging.Logger | None = None,
+) -> bool:
+    settings = settings or get_settings()
+    logger = logger or logging.getLogger("shrunk")
+    if settings.dev_logins and netid.upper().startswith("DEV_"):
         return True
 
-    client: "ShrunkClient" = getattr(current_app, "client")
-    if client.user_exists(netid):
-        current_app.logger.debug(f"netid {netid} validated from DB")
+    if user_exists is not None and user_exists(netid):
+        logger.debug(f"netid {netid} validated from DB")
         return True
 
-    res = _query_netid(netid)
+    res = _query_netid(netid, settings=settings, logger=logger)
     return res is not None and res != []
 
 
 def is_university_guest(netid: str) -> bool:
-    if bool(int(os.getenv("SHRUNK_DEV_LOGINS", "0"))) and netid.upper().startswith("DEV_"):
+    if get_settings().dev_logins and netid.upper().startswith("DEV_"):
         return True
 
     if not is_valid_netid(netid):
@@ -62,11 +82,11 @@ def is_university_guest(netid: str) -> bool:
     return "GUEST" in employee_types
 
 
-def query_given_name(netid: str) -> str:
+def query_given_name(netid: str, *, settings: Settings | None = None, logger: logging.Logger | None = None) -> str:
     if netid.upper().startswith("DEV_"):
         return netid
 
-    res = _query_netid(netid)
+    res = _query_netid(netid, settings=settings, logger=logger)
     if res is None:
         return netid
     try:
@@ -76,7 +96,9 @@ def query_given_name(netid: str) -> str:
         return netid
 
 
-def query_position_info(netid: str) -> Dict[str, List[str]]:
+def query_position_info(
+    netid: str, *, settings: Settings | None = None, logger: logging.Logger | None = None
+) -> Dict[str, List[str]]:
     """Query LDAP for position info of a given netid. Return a dictionary of
     attributes.
 
@@ -86,8 +108,8 @@ def query_position_info(netid: str) -> Dict[str, List[str]]:
     Returns:
         Dict[str, List[str]]: A dictionary of attributes.
     """
-    intermediate = _query_netid(netid)
-    if intermediate is None:
+    intermediate = _query_netid(netid, settings=settings, logger=logger)
+    if not intermediate:
         return {}
 
     # The attributes that relate to the user's position in the university

@@ -1,41 +1,99 @@
 import re
-from ipaddress import IPv6Address
-from urllib.parse import urlsplit
+from ipaddress import ip_address
+from urllib.parse import urlsplit, urlunsplit
 
 __all__ = ["get_domain", "validate_url"]
 
 
 def get_domain(long_url: str) -> str:
     """
-    Takes in a url and gets the top level domain,
-    e.g. ``https://lmao-d.f.foo.rutgers.edu/lmao.php?thing=true`` becomes ``rutgers.edu``
+    Return a normalized full hostname or IP address from a URL or host value.
 
     :param long_url: The URL from which to extract the domain
     """
 
-    # Blocklist callbacks also pass the already-normalized, unbracketed IPv6 host.
     try:
-        IPv6Address(long_url)
-        return long_url.lower()
+        return str(ip_address(long_url))
     except ValueError:
         pass
 
-    # Parse the authority before applying the existing last-two-label policy.
     # The same helper normalizes blocklist entries and candidate URLs.
     try:
         parsed = urlsplit(long_url if "://" in long_url or long_url.startswith("//") else "//" + long_url)
-        domain = parsed.hostname or ""
-    except ValueError:
-        # Malformed brackets or an ambiguous Unicode authority have no safe hostname.
+        domain = (parsed.hostname or "").rstrip(".").lower()
+        parsed.port
+        if not domain:
+            return ""
+        try:
+            return str(ip_address(domain))
+        except ValueError:
+            return domain.encode("idna").decode("ascii")
+    except ValueError, UnicodeError:
         return ""
-    # url can contain a-z a hyphen or 0-9 and is seprated by dots.
-    # this regex gets rid of any subdomains
-    # memes.facebook.com matches facebook.com
-    # 1nfo3-384ldnf.doo544-f8.cme-02k4.tk matches cme-02k4.tk
-    match = re.search(r"([a-z\-0-9]+\.[a-z\-0-9]+)$", domain, re.IGNORECASE)
-    # search for domain if we can't match for a top domain
 
-    return match.group().lower() if match else domain
+
+def domain_matches(host: str, blocked: str) -> bool:
+    host, blocked = get_domain(host), get_domain(blocked)
+    if not host or not blocked:
+        return False
+    try:
+        ip_address(host)
+        return host == blocked
+    except ValueError:
+        return host == blocked or host.endswith("." + blocked)
+
+
+def canonical_destination(value: str) -> str:
+    """Normalize equivalent authority forms for conservative denial matching."""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return value
+        host = parsed.hostname.rstrip(".").lower().encode("idna").decode("ascii")
+        if ":" in host:
+            host = f"[{host}]"
+        port = parsed.port
+        if port and (parsed.scheme.lower(), port) not in {("http", 80), ("https", 443)}:
+            host += f":{port}"
+        return urlunsplit((parsed.scheme.lower(), host, parsed.path or "/", parsed.query, ""))
+    except ValueError, UnicodeError:
+        return value
+
+
+def valid_destination(value: str) -> bool:
+    """Accept HTTP(S) destinations with a public IP literal or a DNS hostname.
+
+    Hostnames are not resolved: redirects are performed by the visitor's browser,
+    and the application does not fetch user-provided destinations.
+    """
+    if not value or len(value) > 8192 or any(char.isspace() or ord(char) < 32 for char in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+            return False
+        if parsed.password is not None or "\\" in parsed.netloc:
+            return False
+        port = parsed.port
+        if port is not None and not 1 <= port <= 65535:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        try:
+            address = ip_address(host)
+            return address.is_global and not address.is_multicast
+        except ValueError:
+            pass
+        host = host.encode("idna").decode("ascii")
+        if len(host) > 253 or host == "localhost" or host.endswith((".localhost", ".local")):
+            return False
+        labels = host.split(".")
+        if len(labels) < 2 or not re.search(r"[a-z]", labels[-1]):
+            return False
+        if all(re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", label) for label in labels):
+            return False
+        return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+    except ValueError, UnicodeError:
+        return False
 
 
 ip_middle_octet = r"(?:\.(?:1?\d{1,2}|2[0-4]\d|25[0-5]))"

@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import argparse
-import os
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from bson import ObjectId
-from pymongo import MongoClient
+from pydantic import ValidationError
+from pymongo import AsyncMongoClient
+from shrunk.settings import DEFAULT_CONFIG_FILE, Settings, load_settings
 
 FIXTURE_ID = "seed-data"
 ALIAS_PREFIX = "seed-test-"
@@ -277,6 +279,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="build and summarize fixtures without connecting to MongoDB",
     )
+    parser.add_argument("--config", help="Backend dotenv file (default: backend/.env)")
     return parser.parse_args()
 
 
@@ -512,100 +515,104 @@ def print_summary(
     print("  docker compose exec backend python scripts/seed_data.py")
 
 
-def seed_database(
+async def seed_database(
     users: list[dict[str, Any]],
     organizations: list[dict[str, Any]],
     links: list[dict[str, Any]],
     visits: list[dict[str, Any]],
     endpoint_statistics: list[dict[str, Any]],
+    settings: Settings | None = None,
 ) -> None:
-    if os.getenv("SHRUNK_DEV_LOGINS") != "1":
-        raise SystemExit("Refusing to seed unless SHRUNK_DEV_LOGINS=1")
-
-    host = os.getenv("SHRUNK_DB_HOST")
-    port = os.getenv("SHRUNK_DB_PORT")
-    database_name = os.getenv("SHRUNK_DB_NAME")
-    if not host or not port or not database_name:
-        raise SystemExit("SHRUNK_DB_HOST, SHRUNK_DB_PORT, and SHRUNK_DB_NAME must be set")
-
-    client: MongoClient[dict[str, Any]] = MongoClient(
-        host,
-        int(port),
-        replicaSet=os.getenv("SHRUNK_REPLICA_SET_NAME") or None,
+    settings = settings or load_settings()
+    if not settings.dev_logins:
+        raise SystemExit("Refusing to seed unless SHRUNK_DEV_LOGINS=1 in the config file")
+    database_name = settings.db_name
+    async with AsyncMongoClient[dict[str, Any]](
+        **settings.mongo_options(),
         serverSelectionTimeoutMS=5_000,
-    )
-    client.admin.command("ping")
-    database = client[database_name]
-    aliases = [fixture.alias for fixture in FIXTURES]
-    link_ids = [link["_id"] for link in links]
-    organization_ids = [organization["_id"] for organization in organizations]
-    organization_names = [organization["name"] for organization in organizations]
+    ) as client:
+        await client.admin.command("ping")
+        database = client[database_name]
+        aliases = [fixture.alias for fixture in FIXTURES]
+        link_ids = [link["_id"] for link in links]
+        organization_ids = [organization["_id"] for organization in organizations]
+        organization_names = [organization["name"] for organization in organizations]
 
-    conflict = database.urls.find_one(
-        {
-            "$or": [
-                {"_id": {"$in": link_ids}},
-                {"alias": {"$in": aliases}},
-            ],
-            "seed_fixture": {"$ne": FIXTURE_ID},
-        },
-        {"alias": 1},
-    )
-    if conflict:
-        raise SystemExit(
-            f"Refusing to replace non-fixture link {conflict.get('alias', str(conflict['_id']))!r}",
+        conflict = await database.urls.find_one(
+            {
+                "$or": [
+                    {"_id": {"$in": link_ids}},
+                    {"alias": {"$in": aliases}},
+                ],
+                "seed_fixture": {"$ne": FIXTURE_ID},
+            },
+            {"alias": 1},
         )
+        if conflict:
+            raise SystemExit(
+                f"Refusing to replace non-fixture link {conflict.get('alias', str(conflict['_id']))!r}",
+            )
 
-    organization_conflict = database.organizations.find_one(
-        {
-            "$or": [
-                {"_id": {"$in": organization_ids}},
-                {"name": {"$in": organization_names}},
-            ],
-            "seed_fixture": {"$ne": FIXTURE_ID},
-        },
-        {"name": 1},
-    )
-    if organization_conflict:
-        raise SystemExit(
-            f"Refusing to replace non-fixture organization {organization_conflict['name']!r}",
+        organization_conflict = await database.organizations.find_one(
+            {
+                "$or": [
+                    {"_id": {"$in": organization_ids}},
+                    {"name": {"$in": organization_names}},
+                ],
+                "seed_fixture": {"$ne": FIXTURE_ID},
+            },
+            {"name": 1},
         )
+        if organization_conflict:
+            raise SystemExit(
+                f"Refusing to replace non-fixture organization {organization_conflict['name']!r}",
+            )
 
-    old_link_ids = [link["_id"] for link in database.urls.find({"seed_fixture": FIXTURE_ID}, {"_id": 1})]
-    visit_filters: list[dict[str, Any]] = [{"seed_fixture": FIXTURE_ID}]
-    if old_link_ids:
-        visit_filters.append({"link_id": {"$in": old_link_ids}})
+        old_link_ids = [
+            link["_id"] for link in await database.urls.find({"seed_fixture": FIXTURE_ID}, {"_id": 1}).to_list()
+        ]
+        visit_filters: list[dict[str, Any]] = [{"seed_fixture": FIXTURE_ID}]
+        if old_link_ids:
+            visit_filters.append({"link_id": {"$in": old_link_ids}})
 
-    database.visits.delete_many({"$or": visit_filters})
-    database.endpoint_statistics.delete_many({"seed_fixture": FIXTURE_ID})
-    database.urls.delete_many({"seed_fixture": FIXTURE_ID})
-    database.organizations.delete_many({"seed_fixture": FIXTURE_ID})
+        await database.visits.delete_many({"$or": visit_filters})
+        await database.link_visitors.delete_many({"link_id": {"$in": old_link_ids}})
+        await database.endpoint_statistics.delete_many({"seed_fixture": FIXTURE_ID})
+        await database.urls.delete_many({"seed_fixture": FIXTURE_ID})
+        await database.organizations.delete_many({"seed_fixture": FIXTURE_ID})
 
-    for user in users:
-        database.users.update_one(
-            {"netid": user["netid"]},
-            {"$setOnInsert": user},
-            upsert=True,
-        )
-    database.organizations.insert_many(organizations)
-    database.urls.insert_many(links)
-    if visits:
-        database.visits.insert_many(visits)
-    if endpoint_statistics:
-        database.endpoint_statistics.insert_many(endpoint_statistics)
-    client.close()
+        for user in users:
+            await database.users.update_one(
+                {"netid": user["netid"]},
+                {"$setOnInsert": user},
+                upsert=True,
+            )
+        await database.organizations.insert_many(organizations)
+        await database.urls.insert_many(links)
+        if visits:
+            await database.visits.insert_many(visits)
+        if endpoint_statistics:
+            await database.endpoint_statistics.insert_many(endpoint_statistics)
 
 
-def main() -> None:
+async def main() -> None:
     args = parse_args()
     users, organizations, links, visits, endpoint_statistics = build_documents(
         args.owner,
         datetime.now(timezone.utc),
     )
     if not args.dry_run:
-        seed_database(users, organizations, links, visits, endpoint_statistics)
+        try:
+            settings = load_settings(args.config)
+        except ValidationError as error:
+            fields = ", ".join(".".join(map(str, item["loc"])) for item in error.errors())
+            raise SystemExit(
+                f"Invalid config file {args.config or DEFAULT_CONFIG_FILE}: missing or invalid settings: {fields}. "
+                "Pass --config PATH to a complete backend config file."
+            ) from None
+        await seed_database(users, organizations, links, visits, endpoint_statistics, settings)
     print_summary(users, organizations, links, visits, endpoint_statistics)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

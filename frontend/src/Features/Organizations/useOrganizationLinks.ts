@@ -2,15 +2,21 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { deleteLink, transferLink } from '@/Features/Links/Api';
 import { LinkSharedWith } from '@/Features/Links/Types';
-import { getOrganizationLinks } from '@/Features/Organizations/Api';
+import {
+  getOrganizationLinksPage,
+  type OrganizationLinksPageQuery,
+} from '@/Features/Organizations/Api';
 import { OrganizationLink } from '@/Features/Organizations/Types';
 
 const NO_LINKS: OrganizationLink[] = [];
 
-export function useOrganizationLinks(orgId: string) {
+export function useOrganizationLinks(
+  orgId: string,
+  page: OrganizationLinksPageQuery,
+) {
   const query = useQuery({
-    queryKey: ['organization-links', orgId],
-    queryFn: () => getOrganizationLinks(orgId),
+    queryKey: ['organization-links', orgId, page],
+    queryFn: () => getOrganizationLinksPage(orgId, page),
   });
 
   const refresh = async () => {
@@ -34,7 +40,8 @@ export function useOrganizationLinks(orgId: string) {
   });
 
   return {
-    links: query.data ?? NO_LINKS,
+    links: query.data?.results ?? NO_LINKS,
+    count: query.data?.count ?? 0,
     loading: query.isPending,
     isError: query.isError,
     refresh,

@@ -1,7 +1,11 @@
-import { objectIdSegment, pathSegment } from '@/Shared/Lib/ApiPath';
 import base32 from 'hi-base32';
 import { Dayjs } from 'dayjs';
-import { api, suppressToastHeader } from '@/Shared/Lib/Http';
+import {
+  api,
+  objectIdPath,
+  pathSegment,
+  suppressToastHeader,
+} from '@/Shared/Lib/Http';
 import {
   BrowserStats,
   Link,
@@ -13,7 +17,7 @@ import {
 } from '@/Features/Links/Types';
 
 export async function getLink(linkId: string): Promise<Link> {
-  return api<Link>(`link/${objectIdSegment(linkId)}`);
+  return api<Link>(`link/${objectIdPath(linkId)}`);
 }
 
 /**
@@ -54,7 +58,7 @@ export async function createLink(
 }
 
 export async function deleteLink(linkId: string): Promise<void> {
-  await api(`link/${objectIdSegment(linkId)}`, { method: 'DELETE' });
+  await api(`link/${objectIdPath(linkId)}`, { method: 'DELETE' });
 }
 
 export async function deleteLinkBulk(linkIds: string[]): Promise<void> {
@@ -69,7 +73,7 @@ export async function addCollaborator(
   collaborator: LinkSharedWith,
   role: 'editor' | 'viewer',
 ): Promise<void> {
-  await api(`link/${objectIdSegment(linkId)}/acl`, {
+  await api(`link/${objectIdPath(linkId)}/acl`, {
     method: 'PATCH',
     body: {
       acl: `${role}s`,
@@ -91,7 +95,7 @@ export async function removeCollaborator(
   };
 
   if (role === 'viewer' || role === undefined) {
-    await api(`link/${objectIdSegment(linkId)}/acl`, {
+    await api(`link/${objectIdPath(linkId)}/acl`, {
       method: 'PATCH',
       body: patchReq,
     });
@@ -100,7 +104,7 @@ export async function removeCollaborator(
   patchReq.acl = 'editors';
 
   if (role === 'editor' || role === undefined) {
-    await api(`link/${objectIdSegment(linkId)}/acl`, {
+    await api(`link/${objectIdPath(linkId)}/acl`, {
       method: 'PATCH',
       body: patchReq,
     });
@@ -157,7 +161,7 @@ export async function transferLink(
 }
 
 export async function reverLinkExpirationDate(linkId: string): Promise<void> {
-  await api(`link/${objectIdSegment(linkId)}/revert`, { method: 'POST' });
+  await api(`link/${objectIdPath(linkId)}/revert`, { method: 'POST' });
 }
 
 export async function isValidAlias(alias: string): Promise<boolean> {
@@ -174,7 +178,7 @@ export async function getLinkStats(
   linkId: string,
   source?: string,
 ): Promise<OverallStats> {
-  return api<OverallStats>(`link/${objectIdSegment(linkId)}/stats`, {
+  return api<OverallStats>(`link/${objectIdPath(linkId)}/stats`, {
     query: source ? { source } : undefined,
   });
 }
@@ -186,7 +190,7 @@ export async function getLinkVisitsStats(
   end_date?: Dayjs,
 ): Promise<VisitStats> {
   // The endpoint defaults to one year from today if we don't set these
-  return api<VisitStats>(`link/${objectIdSegment(linkId)}/stats/visits`, {
+  return api<VisitStats>(`link/${objectIdPath(linkId)}/stats/visits`, {
     query: {
       ...(start_date ? { start_date: start_date.format() } : {}),
       ...(end_date ? { end_date: end_date.format() } : {}),
@@ -199,7 +203,7 @@ export async function getLinkGeoIpStats(
   linkId: string,
   source?: string,
 ): Promise<GeoipStats> {
-  return api<GeoipStats>(`link/${objectIdSegment(linkId)}/stats/geoip`, {
+  return api<GeoipStats>(`link/${objectIdPath(linkId)}/stats/geoip`, {
     query: source ? { source } : undefined,
   });
 }
@@ -208,7 +212,7 @@ export async function getLinkBrowserStats(
   linkId: string,
   source?: string,
 ): Promise<BrowserStats> {
-  return api<BrowserStats>(`link/${objectIdSegment(linkId)}/stats/browser`, {
+  return api<BrowserStats>(`link/${objectIdPath(linkId)}/stats/browser`, {
     query: source ? { source } : undefined,
   });
 }
@@ -217,7 +221,7 @@ export async function editLink(
   linkId: string,
   values: Partial<EditLinkValues>,
 ): Promise<void> {
-  await api(`link/${objectIdSegment(linkId)}`, {
+  await api(`link/${objectIdPath(linkId)}`, {
     method: 'PATCH',
     body: values,
   });

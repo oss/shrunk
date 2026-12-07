@@ -294,8 +294,8 @@ export default function Dashboard({ mockData, demo }: Props) {
         </section>
       </section>
 
-      <div className="flex min-h-0 flex-1 bg-background">
-        <div className="flex min-h-0 flex-1 bg-background lg:gap-5">
+      <div className="flex min-h-0 min-w-0 flex-1 bg-background">
+        <div className="flex min-h-0 min-w-0 flex-1 bg-background lg:gap-5">
           <aside className="hidden min-h-0 pr-4 lg:block lg:w-[390px] lg:shrink-0">
             <section className="sticky top-[calc(var(--app-header-height,80px)+var(--dashboard-context-height,0px)+1rem)] max-h-[calc(100dvh-var(--app-header-height,80px)-var(--dashboard-context-height,0px)-2rem)] [scrollbar-color:hsl(var(--muted-foreground))_hsl(var(--muted))] overflow-y-auto pr-1">
               <DashboardSearch

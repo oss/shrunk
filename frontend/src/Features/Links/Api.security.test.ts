@@ -47,16 +47,20 @@ it.each([
   'g'.repeat(24),
 ])('rejects malformed object ID %s before HTTP', async (value) => {
   const fetch = respond();
-  await expect(links.getLink(value)).rejects.toThrow('Invalid object ID');
-  await expect(links.editLink(value, {})).rejects.toThrow('Invalid object ID');
+  await expect(links.getLink(value)).rejects.toThrow(
+    'Invalid object identifier',
+  );
+  await expect(links.editLink(value, {})).rejects.toThrow(
+    'Invalid object identifier',
+  );
   await expect(orgs.getOrganization(value)).rejects.toThrow(
-    'Invalid object ID',
+    'Invalid object identifier',
   );
   await expect(orgs.renameOrganization(value, 'Ordinary')).rejects.toThrow(
-    'Invalid object ID',
+    'Invalid object identifier',
   );
   await expect(orgs.addMemberToOrganization(value, 'abc123')).rejects.toThrow(
-    'Invalid object ID',
+    'Invalid object identifier',
   );
   expect(fetch).not.toHaveBeenCalled();
 });

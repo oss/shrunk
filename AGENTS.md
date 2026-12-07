@@ -1,41 +1,31 @@
-Shrunk is Rutgers University's URL shortener (go.rutgers.edu): a Flask + MongoDB backend (`backend/`), a React/TypeScript/Vite frontend (`frontend/`), and Apache httpd + Shibboleth (`shib-sp/`) in front for SSO in production.
+Shrunk is Rutgers University's URL shortener (go.rutgers.edu): a FastAPI + MongoDB backend (`backend/`), a React/TypeScript/Vite frontend (`frontend/`), and Apache httpd + Shibboleth (`shib-sp/`) in front for SSO in production.
 
 ## Commands
 
 ### Running the stack
 ```sh
-cp .env.example development.env   # first time only
-docker-compose up                 # app at http://localhost:4343
+cp backend/.env.example development.env   # first time only
+docker-compose up                          # app at http://localhost:4343
 ```
-Compose starts the backend (Flask dev server on :3050), the Vite dev server (:3000), and a 3-node Mongo replica set (`mongodb0..2`, built from `database/`). Set `FLASK_DEBUG=true` and `SHRUNK_DEV_LOGINS=1` for local dev logins; `SHRUNK_SEED_DATABASE=1` runs `backend/scripts/seed_data.py` on startup.
+Compose starts the backend (Uvicorn on :3050), the Vite dev server (:3000), and a 3-node Mongo replica set (`mongodb0..2`, built from `database/`). For local dev logins set `SHRUNK_ENV=development` and `SHRUNK_DEV_LOGINS=1` in `development.env`; `backend/scripts/seed_data.py` seeds fixture data.
 
 ### Backend linting and type checks (run from `backend/`, deps managed by uv, Python >= 3.14)
 ```sh
 uv sync                       # install deps + venv (needed for the lint tools and the pre-commit hook)
 uv run ruff format            # format (CI runs `ruff format --check`)
-uv run ruff check             # lint (CI also runs pylint, report-only)
-uv run mypy .                 # not enforced in CI; config is strict (disallow_untyped_defs)
+uv run ruff check             # lint
+uv run mypy shrunk            # enforced in CI
 ```
 
-### Backend tests (always run through Docker)
-Don't run pytest from your local venv. Tests need a Mongo replica set and the test env vars, and the test compose file provides both, matching how CI runs them.
-
-First time only: copy `.env.example` to `test.env` (gitignored) and set `SHRUNK_DB_HOST="mongodb-test"`, `SHRUNK_DB_PORT="27018"`, `SHRUNK_FLASK_TESTING=1`.
-
+### Backend tests
+Tests need a MongoDB replica set (transactions). CI generates a config with `scripts/write_test_config.py` and runs, from `backend/`:
 ```sh
-# full suite (starts mongodb-test automatically)
-docker-compose -f docker-compose.tests.yml run --rm backend-test
-# one file or one test
-docker-compose -f docker-compose.tests.yml run --rm backend-test python -m pytest tests/test_api_link.py
-docker-compose -f docker-compose.tests.yml run --rm backend-test python -m pytest tests/test_api_link.py::test_name
-# include slow tests
-docker-compose -f docker-compose.tests.yml run --rm backend-test python -m pytest tests -m slow
-# after changing backend dependencies or the Dockerfile
-docker-compose -f docker-compose.tests.yml build backend-test
-# stop the test Mongo when done
-docker-compose -f docker-compose.tests.yml down
+uv run python scripts/write_test_config.py --output .env.test --geolite-path "$PWD/GeoLite2-City.mmdb"
+TZ=UTC uv run pytest tests --config .env.test --offline-integrations -m "not http and not slow"  # in-process
+TZ=UTC uv run pytest tests --config .env.test --offline-integrations -m "http and not slow"      # real HTTP
+TZ=UTC uv run pytest tests -m "not mongo and not slow"                                          # no services
 ```
-pytest defaults (from `pyproject.toml`) add `--cov=shrunk -m "not slow"`, so tests marked `@pytest.mark.slow` are skipped unless you pass `-m slow`.
+All tests live in `backend/tests/<feature>/`; real-HTTP files share the feature folder (suffix `_http` where a name would clash). Markers follow the fixtures a test uses: `http` (`config_file`/`base_url`, a server process) and `mongo` (`db`/`database`, or `http`). An explicit `-m` replaces the default `not slow`, so keep it in the expression. The Mongo-backed fixtures wipe the configured database and require its name to end in `_test`. To run everything in containers instead, see the Docker Compose instructions in `README.md` (`docker-compose.tests.yml`).
 
 ### Frontend (run from `frontend/`)
 ```sh
@@ -53,29 +43,29 @@ npx prettier --write .        # CI runs `npx prettier --check .`
 ## Architecture rules and gotchas
 
 ### Request routing
-- In production, httpd (`frontend/httpd/httpd.conf`) serves the built SPA under `/app/` and proxies everything else (the API and short-link redirects) to the backend over uwsgi. In dev, `vite.config.ts` does the same proxying to `backend:3050`.
-- All browser-facing backend routes go under `/api/core/...`. The public, token-authenticated API is under `/api/v1/...` (`backend/shrunk/api/v1/`). Any other path is treated as a short-link alias and resolved by `_serve_shortened_links` in `backend/shrunk/__init__.py`.
+- In production, httpd (`frontend/httpd/httpd.conf`) serves the built SPA under `/app/` and proxies everything else (the API and short-link redirects) to the backend over HTTP. In dev, `vite.config.ts` does the same proxying to `backend:3050`.
+- All browser-facing backend routes go under `/api/core/...`. The public, token-authenticated API is under `/api/v1/...` (`backend/shrunk/api/public_*.py`). Any other path is treated as a short-link alias and resolved by `serve_shortened_links` in `backend/shrunk/api/redirects.py`.
 
 ### Backend (`backend/shrunk/`)
-- A new blueprint must be registered in `create_app()` in `__init__.py`.
-- `api/*.py` blueprints handle HTTP and validation and call `ShrunkClient` (`current_app.client`). All Mongo access goes through the per-domain client classes in `client/`. Document shapes are TypedDicts in `mongo_schema.py`.
-- `@require_login` (in `util/decorators.py`) injects `(netid, client)` as the first view arguments. Use `@request_schema(SCHEMA)` to validate JSON bodies and `@require_token(permission)` to guard `/api/v1` endpoints.
+- The app is built by `create_app()` in `app.py`. A new router must be included there, and it should use `ContractRoute` (`http.py`) so it appears in the generated OpenAPI contract.
+- `api/*.py` routers handle HTTP and validation and read the database from `request.app.state.db`. Reusable queries and transactions belong in the per-domain modules in `client/` (`*_async.py` for the async API). Pydantic models are in `models/`.
+- `current_user(request)` (in `api/dependencies.py`) returns the signed-in NetID and rejects anonymous or blacklisted users. Use `current_token(request, permission)` to guard `/api/v1` endpoints and `require_admin` for admin-only routes. Validate JSON bodies with `schema_json(request, Model, SCHEMA)`.
 - Raise `ApiProblem(status, error_code, message, fields=...)` (`api_errors.py`) for expected, user-actionable errors. It becomes `{"error": {"code", "message", "fields"}}` for `/api/core` requests.
-- Configuration comes entirely from `SHRUNK_*` environment variables (see `.env.example`). `backend/shrunk/config.py` is a legacy example file and is not loaded. Add new variables to `.env.example`.
-- Production runs uwsgi with `--lazy-apps` (`entrypoint.sh`). Each worker builds its own app, so PyMongo clients must not be created at import time or shared across forks.
+- Configuration comes entirely from the backend config file read by `Settings` (`settings.py`); environment variables are ignored. Add new settings to `backend/.env.example`.
+- Create database clients in the app lifespan, not at import time; Uvicorn runs several worker processes (`start.py`).
 
 ### Migrations
-`python -m shrunk.migrate` runs on every container start, before the server. To add a migration: `uv run pymongo-migrate generate -m shrunk/migrations "description"`. Then set `dependencies` to the previous migration and make `upgrade(db)` idempotent. Never edit a migration that has already run in a shared environment. Full rules are in `backend/shrunk/migrations/README.md`.
+`python -m shrunk.migrate` runs on every container start, before the server (`start.py` calls it). To add a migration: `uv run pymongo-migrate generate -m shrunk/migrations "description"`. Then set `dependencies` to the previous migration and make `upgrade(db)` idempotent. Never edit a migration that has already run in a shared environment. Full rules are in `backend/shrunk/migrations/README.md`.
 
 ### Frontend (`frontend/src/`)
-- UI uses shadcn-style Radix primitives in `Components/ui/` plus Tailwind v4. `CONTRIBUTE.md` still mentions Ant Design, but the code no longer uses it. Use Tailwind classes rather than new CSS files or inline styles.
-- Every backend call goes through `Api/Client.ts` and the per-domain modules in `Api/`. Request paths must start with `/api/core`.
-- Feature flags come from the backend (`Contexts/FeatureFlags.tsx`) and are driven by `SHRUNK_*_ENABLED` env vars.
+- UI uses shadcn-style Radix primitives in `Shared/ui/` plus Tailwind v4. `CONTRIBUTE.md` still mentions Ant Design, but the code no longer uses it. Use Tailwind classes rather than new CSS files or inline styles.
+- Every backend call goes through `api` in `Shared/Lib/Http.ts` and the per-feature `Api.ts` modules in `Features/`. Request paths must start with `/api/core`.
+- Feature flags come from the backend (`App/FeatureFlagsContext.tsx`) and are driven by `SHRUNK_*_ENABLED` settings.
 - Primary and secondary buttons use a single verb ("Edit", not "Edit Link").
 
 ## Before opening a merge request
 Run `/open-mr` (Claude Code). Without it, do the same by hand:
-- Run the checks for the side you changed and include the output in the MR: `ruff format --check` and `ruff check`, the relevant backend tests through Docker, and `npm run type-check` and `npm run lint` for frontend changes.
+- Run the checks for the side you changed and include the output in the MR: `ruff format --check`, `ruff check` and `mypy shrunk`, the relevant backend tests, and `npm run type-check` and `npm run lint` for frontend changes.
 - Run `/code-review` and `/security-review`. Fix each finding, or say in the MR why it doesn't apply.
 - Fill in the MR template (Testing, Risk, How to revert) and target the current version branch.
 - If the same review finding keeps coming up, fix it at the source: add a rule here or to `REVIEW.md`, a lint rule, or a test.

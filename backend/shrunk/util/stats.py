@@ -1,6 +1,7 @@
 from typing import Tuple, Optional, Any, Dict, List, cast
 import urllib.parse
 import collections
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 import httpagentparser
@@ -24,6 +25,16 @@ REFERER_MAPPING = {
     "com.google.android.gm": "GMail App",
     "com.linkedin.android": "LinkedIn App",
 }
+
+
+def daily_visit_range(start: str | None = None, end: str | None = None) -> Tuple[datetime, datetime]:
+    end_date = datetime.fromisoformat(end) if end is not None else datetime.now(timezone.utc)
+    if end_date.tzinfo is None:
+        end_date = end_date.replace(tzinfo=timezone.utc)
+    start_date = datetime.fromisoformat(start) if start is not None else end_date - timedelta(days=365)
+    if start_date.tzinfo is None:
+        start_date = start_date.replace(tzinfo=timezone.utc)
+    return start_date, end_date
 
 
 @lru_cache(maxsize=4096)
@@ -135,18 +146,48 @@ def top_n(stats: Dict[str, int], *, n: int) -> Dict[str, int]:
     return stats
 
 
+class BrowserStats:
+    def __init__(self) -> None:
+        self.platforms: Dict[str, int] = collections.defaultdict(int)
+        self.browsers: Dict[str, int] = collections.defaultdict(int)
+        self.referers: Dict[str, int] = collections.defaultdict(int)
+
+    def add(self, visits: List[Any]) -> None:
+        for visit in visits:
+            browser, platform = get_browser_platform(visit.get("user_agent"))
+            self.browsers[browser] += 1
+            self.platforms[platform] += 1
+            self.referers[get_human_readable_referer_domain(visit.get("referer", "Unknown"))] += 1
+
+    def result(self) -> Any:
+        return {
+            "browsers": [{"name": b, "y": n} for (b, n) in top_n(self.browsers, n=5).items()],
+            "platforms": [{"name": p, "y": n} for (p, n) in top_n(self.platforms, n=5).items()],
+            "referers": [{"name": r, "y": n} for (r, n) in top_n(self.referers, n=5).items()],
+        }
+
+
 def browser_stats_from_visits(visits: List[Any]) -> Any:
-    platforms: Dict[str, int] = collections.defaultdict(int)
-    browsers: Dict[str, int] = collections.defaultdict(int)
-    referers: Dict[str, int] = collections.defaultdict(int)
-    for visit in visits:
-        user_agent = visit.get("user_agent")
-        browser, platform = get_browser_platform(user_agent)
-        browsers[browser] += 1
-        platforms[platform] += 1
-        referers[get_human_readable_referer_domain(visit.get("referer", "Unknown"))] += 1
-    return {
-        "browsers": [{"name": b, "y": n} for (b, n) in top_n(browsers, n=5).items()],
-        "platforms": [{"name": p, "y": n} for (p, n) in top_n(platforms, n=5).items()],
-        "referers": [{"name": r, "y": n} for (r, n) in top_n(referers, n=5).items()],
+    stats = BrowserStats()
+    stats.add(visits)
+    return stats.result()
+
+
+def anonymized_visit(visit: Any, visitor_id: Any) -> Any:
+    visit_anonymized = {
+        "link_id": visit["link_id"],
+        "alias": visit["alias"],
+        "visitor_id": visitor_id,
+        "user_agent": visit.get("user_agent", "Unknown"),
+        "referer": get_human_readable_referer_domain(visit.get("referer", "Unknown")),
+        "state_code": (visit.get("state_code", "Unknown") if visit.get("country_code") == "US" else "Unknown"),
+        "country_code": visit.get("country_code", "Unknown"),
+        "time": visit["time"],
     }
+
+    if "mid" in visit:
+        visit_anonymized["mid"] = visit["mid"]
+    if "uid" in visit:
+        visit_anonymized["uid"] = visit["uid"]
+
+    return visit_anonymized

@@ -1,6 +1,6 @@
 import base32 from 'hi-base32';
 import { Dayjs } from 'dayjs';
-import { api, suppressToastHeader } from '@/Shared/Lib/Http';
+import { api, objectIdPath, suppressToastHeader } from '@/Shared/Lib/Http';
 import { GrantedBy } from '@/Shared/Lib/Types';
 import {
   AdminStatsData,
@@ -13,14 +13,18 @@ import {
 function isPendingLink(value: unknown): value is PendingLink {
   if (typeof value !== 'object' || value === null) return false;
   const link = value as Record<string, unknown>;
-  if (typeof link.owner !== 'object' || link.owner === null) return false;
-  const owner = link.owner as Record<string, unknown>;
   return (
     typeof link._id === 'string' &&
     typeof link.title === 'string' &&
     typeof link.long_url === 'string' &&
-    typeof owner._id === 'string' &&
-    (owner.type === 'netid' || owner.type === 'org')
+    (link.owner === undefined
+      ? typeof link.netid === 'string'
+      : typeof link.owner === 'object' &&
+        link.owner !== null &&
+        '_id' in link.owner &&
+        typeof link.owner._id === 'string' &&
+        'type' in link.owner &&
+        (link.owner.type === 'netid' || link.owner.type === 'org'))
   );
 }
 
@@ -53,7 +57,7 @@ export async function updateLinkSecurity(
   linkId: string,
   action: 'promote' | 'reject',
 ): Promise<void> {
-  await api(`security/${action}/${linkId}`, {
+  await api(`security/${action}/${objectIdPath(linkId)}`, {
     method: 'PATCH',
     headers: suppressToastHeader,
   });

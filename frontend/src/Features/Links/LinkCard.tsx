@@ -72,7 +72,7 @@ export default function LinkCard({
   ];
 
   return (
-    <Card className="shrink-0 overflow-hidden rounded-md border-border bg-card shadow-none">
+    <Card className="min-w-0 shrink-0 overflow-hidden rounded-md border-border bg-card shadow-none">
       <CardHeader className="flex-row items-center justify-between px-5 pt-5 pb-3">
         <div className="flex min-w-0 items-center gap-3">
           {onCheckedChange ? (
@@ -90,7 +90,7 @@ export default function LinkCard({
           </CardTitle>
         </div>
         <TooltipProvider>
-          <div className="flex gap-1">
+          <div className="flex shrink-0 gap-1">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -146,7 +146,7 @@ export default function LinkCard({
               <dt className="min-w-0 text-base font-semibold text-muted-foreground xl:text-sm">
                 {row.label}
               </dt>
-              <dd className="min-w-0 flex-1 bg-card text-base text-card-foreground xl:text-sm">
+              <dd className="min-w-0 flex-1 bg-card text-base break-words text-card-foreground xl:text-sm">
                 {row.value}
               </dd>
             </div>
@@ -160,7 +160,7 @@ export default function LinkCard({
             <TooltipTrigger asChild>
               <Button
                 variant="outline"
-                className="max-w-full cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
+                className="max-w-full min-w-0 cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
                 onClick={onCopyAlias}
               >
                 <CopyIcon data-icon="inline-start" />
@@ -181,7 +181,7 @@ export default function LinkCard({
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
-                  className="max-w-full cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
+                  className="max-w-full min-w-0 cursor-pointer justify-start border-dashed border-border bg-transparent px-4 text-sm shadow-none hover:border-primary hover:bg-accent active:border-primary active:bg-transparent active:text-primary dark:bg-accent"
                   onClick={onCopyOriginalLink}
                 >
                   <CopyIcon />

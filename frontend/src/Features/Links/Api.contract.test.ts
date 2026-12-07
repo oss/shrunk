@@ -31,15 +31,15 @@ function expectRequest(
 }
 
 it('fetches and edits the requested link', async () => {
-  const link = { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa', title: 'Original' };
+  const link = { _id: '665200000000000000000001', title: 'Original' };
   const fetch = respond(link);
-  await expect(links.getLink('aaaaaaaaaaaaaaaaaaaaaaaa')).resolves.toEqual(
+  await expect(links.getLink('665200000000000000000001')).resolves.toEqual(
     link,
   );
-  expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa', 'GET');
+  expectRequest(fetch, 'link/665200000000000000000001', 'GET');
   const edits = { title: 'Updated', alias: 'updated', expiration_time: null };
-  await links.editLink('aaaaaaaaaaaaaaaaaaaaaaaa', edits);
-  expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa', 'PATCH', edits, 1);
+  await links.editLink('665200000000000000000001', edits);
+  expectRequest(fetch, 'link/665200000000000000000001', 'PATCH', edits, 1);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
@@ -73,23 +73,23 @@ it('creates a link with an alias, expiration and organization', async () => {
 
 it('deletes a single link, deletes a selected batch and reverts expiration', async () => {
   const fetch = respond();
-  await links.deleteLink('aaaaaaaaaaaaaaaaaaaaaaaa');
+  await links.deleteLink('665200000000000000000001');
   await links.deleteLinkBulk([
-    'aaaaaaaaaaaaaaaaaaaaaaaa',
-    'bbbbbbbbbbbbbbbbbbbbbbbb',
+    '665200000000000000000001',
+    '665200000000000000000002',
   ]);
-  await links.reverLinkExpirationDate('bbbbbbbbbbbbbbbbbbbbbbbb');
-  expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa', 'DELETE');
+  await links.reverLinkExpirationDate('665200000000000000000002');
+  expectRequest(fetch, 'link/665200000000000000000001', 'DELETE');
   expectRequest(
     fetch,
     'link/delete_bulk',
     'POST',
-    { link_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'] },
+    { link_ids: ['665200000000000000000001', '665200000000000000000002'] },
     1,
   );
   expectRequest(
     fetch,
-    'link/bbbbbbbbbbbbbbbbbbbbbbbb/revert',
+    'link/665200000000000000000002/revert',
     'POST',
     undefined,
     2,
@@ -106,13 +106,13 @@ it.each(['editor', 'viewer'] as const)(
       type: 'org' as const,
       org_name: 'Research',
     };
-    await links.addCollaborator('aaaaaaaaaaaaaaaaaaaaaaaa', collaborator, role);
+    await links.addCollaborator('665200000000000000000001', collaborator, role);
     await links.addCollaboratorBulk(
-      ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+      ['665200000000000000000001', '665200000000000000000002'],
       collaborator,
       role,
     );
-    expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa/acl', 'PATCH', {
+    expectRequest(fetch, 'link/665200000000000000000001/acl', 'PATCH', {
       acl: `${role}s`,
       action: 'add',
       entry: collaborator,
@@ -122,7 +122,7 @@ it.each(['editor', 'viewer'] as const)(
       'link/acl_bulk',
       'POST',
       {
-        link_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+        link_ids: ['665200000000000000000001', '665200000000000000000002'],
         acl: `${role}s`,
         action: 'add',
         entry: collaborator,
@@ -142,18 +142,18 @@ it.each(['editor', 'viewer'] as const)(
       type: 'org' as const,
       org_name: 'Research',
     };
-    const entry = { _id: 'cccccccccccccccccccccccc', type: 'org' };
+    const entry = { _id: collaborator._id, type: 'org' };
     await links.removeCollaborator(
-      'aaaaaaaaaaaaaaaaaaaaaaaa',
+      '665200000000000000000001',
       collaborator,
       role,
     );
     await links.removeCollaboratorBulk(
-      ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+      ['665200000000000000000001', '665200000000000000000002'],
       collaborator,
       role,
     );
-    expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa/acl', 'PATCH', {
+    expectRequest(fetch, 'link/665200000000000000000001/acl', 'PATCH', {
       acl: `${role}s`,
       action: 'remove',
       entry,
@@ -163,7 +163,7 @@ it.each(['editor', 'viewer'] as const)(
       'link/acl_bulk',
       'POST',
       {
-        link_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+        link_ids: ['665200000000000000000001', '665200000000000000000002'],
         acl: `${role}s`,
         action: 'remove',
         entry,
@@ -177,14 +177,14 @@ it.each(['editor', 'viewer'] as const)(
 it('defaults bulk collaborator removal to the viewer ACL', async () => {
   const fetch = respond();
   await links.removeCollaboratorBulk(
-    ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+    ['665200000000000000000001', '665200000000000000000002'],
     {
       _id: 'person',
       type: 'netid',
     },
   );
   expectRequest(fetch, 'link/acl_bulk', 'POST', {
-    link_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+    link_ids: ['665200000000000000000001', '665200000000000000000002'],
     acl: 'viewers',
     action: 'remove',
     entry: { _id: 'person', type: 'netid' },
@@ -194,18 +194,18 @@ it('defaults bulk collaborator removal to the viewer ACL', async () => {
 
 it('removes both ACL roles for a single link when no role is selected', async () => {
   const fetch = respond();
-  await links.removeCollaborator('aaaaaaaaaaaaaaaaaaaaaaaa', {
+  await links.removeCollaborator('665200000000000000000001', {
     _id: 'person',
     type: 'netid',
   });
-  expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa/acl', 'PATCH', {
+  expectRequest(fetch, 'link/665200000000000000000001/acl', 'PATCH', {
     acl: 'viewers',
     action: 'remove',
     entry: { _id: 'person', type: 'netid' },
   });
   expectRequest(
     fetch,
-    'link/aaaaaaaaaaaaaaaaaaaaaaaa/acl',
+    'link/665200000000000000000001/acl',
     'PATCH',
     {
       acl: 'editors',
@@ -221,19 +221,19 @@ it('transfers exactly the selected links to the chosen owner', async () => {
   const fetch = respond();
   const owner = { _id: 'new-owner', type: 'netid' as const };
   await links.transferLinksBulk(
-    ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+    ['665200000000000000000001', '665200000000000000000002'],
     owner,
   );
-  await links.transferLink('link-3', owner);
+  await links.transferLink('665200000000000000000003', owner);
   expectRequest(fetch, 'link/transfer_bulk', 'POST', {
-    link_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+    link_ids: ['665200000000000000000001', '665200000000000000000002'],
     owner,
   });
   expectRequest(
     fetch,
     'link/transfer_bulk',
     'POST',
-    { link_ids: ['link-3'], owner },
+    { link_ids: ['665200000000000000000003'], owner },
     1,
   );
   expect(fetch).toHaveBeenCalledTimes(2);
@@ -257,14 +257,14 @@ it.each([
   async (_, load, path) => {
     const data = { visits: 7 };
     const fetch = respond(data);
-    await expect(load('aaaaaaaaaaaaaaaaaaaaaaaa')).resolves.toEqual(data);
-    expectRequest(fetch, `link/aaaaaaaaaaaaaaaaaaaaaaaa/${path}`, 'GET');
+    await expect(load('665200000000000000000001')).resolves.toEqual(data);
+    expectRequest(fetch, `link/665200000000000000000001/${path}`, 'GET');
     await expect(
-      load('aaaaaaaaaaaaaaaaaaaaaaaa', 'newsletter & email'),
+      load('665200000000000000000001', 'newsletter & email'),
     ).resolves.toEqual(data);
     const url = new URL(String(fetch.mock.calls[1][0]), 'https://example.test');
     expect(url.pathname).toBe(
-      `/api/core/link/aaaaaaaaaaaaaaaaaaaaaaaa/${path}`,
+      `/api/core/link/665200000000000000000001/${path}`,
     );
     expect(Object.fromEntries(url.searchParams)).toEqual({
       source: 'newsletter & email',
@@ -278,20 +278,20 @@ it('passes optional visit date bounds and source without inventing defaults', as
   const start = dayjs('2026-01-01T12:00:00Z');
   const end = dayjs('2026-02-01T12:00:00Z');
   await expect(
-    links.getLinkVisitsStats('aaaaaaaaaaaaaaaaaaaaaaaa'),
+    links.getLinkVisitsStats('665200000000000000000001'),
   ).resolves.toEqual({
     visits: [],
   });
-  expectRequest(fetch, 'link/aaaaaaaaaaaaaaaaaaaaaaaa/stats/visits', 'GET');
+  expectRequest(fetch, 'link/665200000000000000000001/stats/visits', 'GET');
   await links.getLinkVisitsStats(
-    'aaaaaaaaaaaaaaaaaaaaaaaa',
+    '665200000000000000000001',
     'mail',
     start,
     end,
   );
   const url = new URL(String(fetch.mock.calls[1][0]), 'https://example.test');
   expect(url.pathname).toBe(
-    '/api/core/link/aaaaaaaaaaaaaaaaaaaaaaaa/stats/visits',
+    '/api/core/link/665200000000000000000001/stats/visits',
   );
   expect([...url.searchParams.keys()].sort()).toEqual([
     'end_date',
@@ -308,7 +308,7 @@ it('passes optional visit date bounds and source without inventing defaults', as
 });
 
 it('posts the full search query and returns the result envelope', async () => {
-  const result = { count: 1, results: [{ _id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }] };
+  const result = { count: 1, results: [{ _id: '665200000000000000000001' }] };
   const fetch = respond(result);
   const query = { query: 'research', pagination: { skip: 0, limit: 20 } };
   await expect(links.searchLinks(query)).resolves.toEqual(result);

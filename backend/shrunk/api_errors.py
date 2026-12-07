@@ -9,8 +9,8 @@ class ApiProblem(Exception):
 
     ``ApiProblem`` deliberately carries a stable machine-readable code in
     addition to a message suitable for display in the web application.  It is
-    handled by the Flask app factory so individual views do not need to build
-    JSON responses by hand.
+    handled by the FastAPI app factory so individual routes do not need to
+    build JSON responses by hand.
     """
 
     def __init__(
@@ -20,12 +20,14 @@ class ApiProblem(Exception):
         message: str,
         *,
         fields: Mapping[str, str] | None = None,
+        details: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.error_code = error_code
         self.message = message
         self.fields = dict(fields) if fields else None
+        self.details = details
 
     def to_dict(self) -> dict[str, Any]:
         """Return the public error envelope used by ``/api/core``."""
@@ -35,6 +37,8 @@ class ApiProblem(Exception):
         }
         if self.fields:
             error["fields"] = self.fields
+        if self.details is not None:
+            error["details"] = self.details
         return {"error": error}
 
 
@@ -56,7 +60,7 @@ HTTP_ERROR_DETAILS: dict[int, tuple[str, str]] = {
 def http_error_payload(status_code: int) -> dict[str, dict[str, str]]:
     """Return a safe, public payload for an HTTP error status.
 
-    Flask's default descriptions can be HTML and may expose implementation
+    Framework default descriptions can be HTML and may expose implementation
     details from extensions.  The browser API uses predictable messages
     instead; an unlisted 5xx status is intentionally kept generic.
     """
