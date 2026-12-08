@@ -1,6 +1,39 @@
 [
   {
     "major": 3,
+    "minor": 4,
+    "patch": 0,
+    "projectDirector": "ah1371",
+    "date": "TODO",
+    "description": "A new FastAPI backend and a redesigned landing page.",
+    "categories": {
+      "features": [
+        {
+          "text": "Redesign the landing page",
+          "contributors": [
+            "jds508"
+          ]
+        }
+      ],
+      "improvements": [
+        {
+          "text": "Rewrite the backend on FastAPI",
+          "contributors": [
+            "jds508"
+          ]
+        },
+        {
+          "text": "A one-time sign-in is required when moving to the FastAPI backend; existing access tokens remain active",
+          "contributors": [
+            "jds508"
+          ]
+        }
+      ],
+      "fixes": []
+    }
+  },
+  {
+    "major": 3,
     "minor": 3,
     "patch": 0,
     "projectDirector": "ah1371",
@@ -59,12 +92,6 @@
         }
       ],
       "improvements": [
-        {
-          "text": "A one-time sign-in is required when moving to the FastAPI backend; existing access tokens remain active",
-          "contributors": [
-            "jds508"
-          ]
-        },
         {
           "text": "Added a card skeleton for the organization overview tab",
           "contributors": [
