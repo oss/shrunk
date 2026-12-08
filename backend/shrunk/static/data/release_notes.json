@@ -192,6 +192,12 @@
           "contributors": [
             "sb2787"
           ]
+        },
+        {
+          "text": "Reduce memory use when searching All Links",
+          "contributors": [
+            "sb2787"
+          ]
         }
       ],
       "fixes": [
@@ -393,6 +399,24 @@
         },
         {
           "text": "Increase the request buffer so large SSO headers no longer cause sign-in failures",
+          "contributors": [
+            "sb2787"
+          ]
+        },
+        {
+          "text": "Resolve short links on go-uat.rutgers.edu",
+          "contributors": [
+            "sb2787"
+          ]
+        },
+        {
+          "text": "Keep the title sort direction consistent across pages of search results",
+          "contributors": [
+            "sb2787"
+          ]
+        },
+        {
+          "text": "Fix dashboard, organization, and access token page regressions found in QA",
           "contributors": [
             "sb2787"
           ]
