@@ -281,8 +281,8 @@
       "allow": [
         ""
       ],
-      "content_length": "40645",
-      "json_sha256": "58c7d6b12390b7bd6781d3edfc54dbe29fccdcfc6f1215b454792927ca0bb4ce"
+      "content_length": "43566",
+      "json_sha256": "dc5219b2fd3fd49749a067677161a9ec6c7acbf97a4d88c4087cd82e8c49bcaa"
     },
     {
       "method": "HEAD",
@@ -292,7 +292,7 @@
       "allow": [
         ""
       ],
-      "content_length": "40645",
+      "content_length": "43566",
       "body": ""
     },
     {
