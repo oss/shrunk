@@ -2,6 +2,27 @@ import { clsx, ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
 /**
+ * `go-<name>-<kind>.<extension>`, the name every export downloads as (matches the backend's
+ * `export_filename`). Characters unsafe in a filename become `_`; `fallback` covers an empty result.
+ */
+export function exportFilename(
+  name: string,
+  kind: string,
+  extension: string,
+  fallback = '',
+): string {
+  const safe = name
+    .replace(/[^A-Za-z0-9_.-]+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '');
+  return `go-${safe || fallback}-${kind}.${extension}`;
+}
+
+/** Today's UTC date as YYYY-MM-DD, for exports that aren't about one link. */
+export function exportDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
  * Initiate a download of CSV data
  * @function
  * @param filename The suggested filename
@@ -40,7 +61,11 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<unknown>>): string {
     .map((row) =>
       row
         .map((value) => {
-          const text = value == null ? '' : String(value);
+          let text = value == null ? '' : String(value);
+          // Spreadsheets run text starting with = + - @ (or a tab/CR) as a formula; strings may be visitor-supplied.
+          if (typeof value === 'string' && /^[\s]*[=+\-@]|^[\t\r]/.test(text)) {
+            text = `'${text}`;
+          }
           return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
         })
         .join(','),

@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
+  ChevronDownIcon,
   CloudDownloadIcon,
   CopyIcon,
   Download,
@@ -22,7 +23,14 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { downloadVisits } from '@/Shared/Lib/Csv';
-import { downloadUrl } from '@/Shared/Lib/Utils';
+import { downloadCsv, downloadUrl, exportFilename } from '@/Shared/Lib/Utils';
+import { allStatsCsv, chartCsv } from '@/Features/Links/StatsExport';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/Shared/ui/dropdown-menu';
 import {
   EditLinkValues,
   Link,
@@ -408,19 +416,35 @@ export function Stats(): React.ReactElement {
     }
   }
 
-  const downloadCsv = async (): Promise<void> => {
+  const exportStats = async (): Promise<void> => {
     if (linkInfo === null) {
+      return;
+    }
+    // Export what the selected tab shows; Visits exports every raw visit.
+    if (statsKey !== StatChart.Visits) {
+      const { kind, csv } = chartCsv(statsKey, browserStats, geoipStats);
+      downloadCsv(exportFilename(linkInfo.alias, kind, 'csv', id), csv);
       return;
     }
 
     setIsExporting(true);
     try {
-      await downloadVisits(id);
+      await downloadVisits(id, linkInfo.alias);
     } catch {
       toast.error('Unable to download visits.');
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const exportAllStats = (): void => {
+    if (linkInfo === null) {
+      return;
+    }
+    downloadCsv(
+      exportFilename(linkInfo.alias, 'statistics', 'csv', id),
+      allStatsCsv(visitStats, browserStats, geoipStats),
+    );
   };
 
   const downloadCanvasQRCode = () => {
@@ -429,7 +453,10 @@ export function Stats(): React.ReactElement {
       ?.querySelector<HTMLCanvasElement>('canvas');
     if (canvas) {
       const url = canvas.toDataURL();
-      downloadUrl(`${linkInfo?.alias}.png`, url);
+      downloadUrl(
+        exportFilename(linkInfo?.alias ?? '', 'qrcode', 'png', id),
+        url,
+      );
     }
   };
 
@@ -964,7 +991,7 @@ export function Stats(): React.ReactElement {
                       <Button
                         variant="outline"
                         disabled={isExporting}
-                        onClick={downloadCsv}
+                        onClick={exportStats}
                       >
                         {isExporting ? (
                           <Loader2Icon className="animate-spin" />
@@ -974,8 +1001,25 @@ export function Stats(): React.ReactElement {
                         Export
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Export data as a CSV</TooltipContent>
+                    <TooltipContent>Export this tab as a CSV</TooltipContent>
                   </Tooltip>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="More export options"
+                      >
+                        <ChevronDownIcon />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={exportAllStats}>
+                        <CloudDownloadIcon className="mr-2 h-4 w-4" />
+                        All statistics
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </ButtonGroup>
               </div>
             </div>

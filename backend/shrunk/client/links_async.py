@@ -1,7 +1,6 @@
 """Native async link operations with existing database semantics."""
 
 from typing import Any, cast
-from collections import OrderedDict
 from collections.abc import AsyncGenerator, Collection
 import secrets
 import logging
@@ -38,9 +37,10 @@ from shrunk.client.link_policy import (
 )
 from shrunk.client import aggregations
 from shrunk.client.security_async import security_risk_detected
-from pymongo.errors import DuplicateKeyError, ExecutionTimeout
+from shrunk.util.stats import anonymized_visit
+from pymongo.errors import BulkWriteError, DuplicateKeyError, ExecutionTimeout
 from werkzeug.exceptions import BadRequest, ServiceUnavailable
-from pymongo import ReadPreference, ReturnDocument
+from pymongo import ReadPreference
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 from pymongo.asynchronous.client_session import AsyncClientSession
@@ -95,21 +95,70 @@ async def get_visits(
     return await db.visits.find(visits_query(link_id, source, mid=mid, uid=uid)).to_list()
 
 
-async def visitor_id_for(
-    db: AsyncDatabase[dict[str, Any]], ip: str, cache: "OrderedDict[str, ObjectId]", *, limit: int = 1000
-) -> ObjectId:
-    """Opaque per-IP visitor id; `cache` is a small LRU so one export does not upsert once per row."""
-    if ip in cache:
-        cache.move_to_end(ip)
-        return cache[ip]
-    visitor = await db.visitors.find_one_and_update(
-        {"ip": ip}, {"$setOnInsert": {"ip": ip}}, upsert=True, return_document=ReturnDocument.AFTER
-    )
-    assert visitor is not None
-    cache[ip] = visitor["_id"]
-    if len(cache) > limit:
-        cache.popitem(last=False)
-    return cast(ObjectId, visitor["_id"])
+EXPORT_BATCH_SIZE = 1000
+EXPORT_FIELDS = {
+    "_id": 0,
+    **{
+        field: 1
+        for field in (
+            "link_id",
+            "alias",
+            "source_ip",
+            "user_agent",
+            "referer",
+            "state_code",
+            "country_code",
+            "time",
+            "mid",
+            "uid",
+        )
+    },
+}
+
+
+async def visitor_ids_for(db: AsyncDatabase[dict[str, Any]], ips: set[str]) -> dict[str, ObjectId]:
+    """Opaque per-IP visitor ids, allocating any that are missing, in at most three queries."""
+
+    async def lookup(wanted: set[str]) -> dict[str, ObjectId]:
+        cursor = db.visitors.find({"ip": {"$in": list(wanted)}}, {"ip": 1})
+        return {visitor["ip"]: visitor["_id"] async for visitor in cursor}
+
+    found = await lookup(ips)
+    missing = ips - found.keys()
+    if missing:
+        try:
+            await db.visitors.insert_many([{"ip": ip} for ip in missing], ordered=False)
+        except BulkWriteError as error:
+            # A concurrent export can allocate the same IPs first (unique index on ip); anything else is real.
+            details = error.details
+            if details.get("writeConcernErrors") or any(e.get("code") != 11000 for e in details["writeErrors"]):
+                raise
+        found.update(await lookup(missing))
+    return found
+
+
+async def anonymized_visit_batches(
+    db: AsyncDatabase[dict[str, Any]], query: dict[str, Any]
+) -> AsyncGenerator[list[dict[str, Any]], None]:
+    """Export rows for `query`, a batch at a time so visitor ids cost a few queries per batch, not one per visit."""
+    # No maxTimeMS: on a find cursor it bounds the whole export, cutting a large download off part way through.
+    cursor = db.visits.find(query, EXPORT_FIELDS).batch_size(EXPORT_BATCH_SIZE)
+    batch: list[dict[str, Any]] = []
+    async with cursor:
+        async for visit in cursor:
+            batch.append(visit)
+            if len(batch) == EXPORT_BATCH_SIZE:
+                yield await _anonymized(db, batch)
+                batch = []
+    if batch:
+        yield await _anonymized(db, batch)
+
+
+async def _anonymized(db: AsyncDatabase[dict[str, Any]], visits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # Legacy visits without a source IP share one opaque visitor instead of ending the export with a KeyError.
+    ips = [str(visit.get("source_ip", "")) for visit in visits]
+    ids = await visitor_ids_for(db, set(ips))
+    return [anonymized_visit(visit, ids[ip]) for visit, ip in zip(visits, ips)]
 
 
 def visits_query(link_id: ObjectId, source: str | None = None, *, mid: Any = None, uid: Any = None) -> dict[str, Any]:

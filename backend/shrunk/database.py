@@ -31,6 +31,8 @@ def ensure_indexes(db: pymongo.database.Database) -> None:
 
     db.visits.create_index([("link_id", pymongo.ASCENDING)])
     db.visits.create_index([("link_id", pymongo.ASCENDING), ("tracking_id", pymongo.ASCENDING)])
+    # Daily stats and date-range exports filter one link's visits by time.
+    db.visits.create_index([("link_id", pymongo.ASCENDING), ("time", pymongo.ASCENDING)])
     db.link_visitors.create_index([("link_id", pymongo.ASCENDING), ("tracking_id", pymongo.ASCENDING)], unique=True)
     db.visits.create_index([("source_ip", pymongo.ASCENDING)])
     db.visits.create_index([("mid", pymongo.ASCENDING)])

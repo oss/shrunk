@@ -57,9 +57,12 @@ def test_export_includes_multiple_database_batches(subjects):
     assert {row[4] for row in rows[1:]} == {f"batch-{index}" for index in range(600)}
 
 
-def read_csv(reply):
+DISPOSITION = 'attachment; filename="go-link-alias-visits.csv"'
+
+
+def read_csv(reply, disposition=DISPOSITION):
     assert reply.headers["content-type"] == "text/csv"
-    assert reply.headers["content-disposition"] == f"attachment; filename={LINK}.csv"
+    assert reply.headers["content-disposition"] == disposition
     assert "content-length" not in reply.headers
     return list(csv.reader(StringIO(reply.text)))
 
@@ -94,7 +97,9 @@ def test_export_legacy_and_methods(subjects, kind):
         seed_export(subjects)
     authenticate(subjects, "admin" if kind == "missing" else "guest" if kind == "guest" else "user")
     reply = send(subjects, "GET", PATH + "?source=missing&start_date=invalid", 200)[0]
-    assert len(read_csv(reply)) == (4 if kind == "ignored-source" else 1)
+    # A missing link has no alias to name the file after, so it falls back to the id.
+    disposition = f'attachment; filename="go-{LINK}-visits.csv"' if kind == "missing" else DISPOSITION
+    assert len(read_csv(reply, disposition)) == (4 if kind == "ignored-source" else 1)
     send(subjects, "HEAD", PATH, 200)
     send(subjects, "OPTIONS", PATH, 200)
     send(subjects, "POST", PATH, 405)
@@ -184,7 +189,7 @@ def test_export_allocates_and_reuses_opaque_visitors(subjects):
         assert mapping[row[2]] in {"192.0.2.101", "192.0.2.102"}
         row[2] = "visitor-one" if mapping[row[2]] == "192.0.2.101" else "visitor-two"
     assert reply.headers["content-type"] == "text/csv"
-    assert reply.headers["content-disposition"] == f"attachment; filename={LINK}.csv"
+    assert reply.headers["content-disposition"] == DISPOSITION
     assert "content-length" not in reply.headers
     assert reply.headers["x-request-id"] == "identity-route-parity"
     assert "set-cookie" not in reply.headers

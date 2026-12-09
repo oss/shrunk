@@ -4,6 +4,8 @@ import {
   daysBetween,
   downloadBlob,
   downloadCsv,
+  exportDate,
+  exportFilename,
   getLinkFromAlias,
   getRedirectFromAlias,
   toCsv,
@@ -36,6 +38,13 @@ it('escapes CSV delimiters, quotes and line breaks, preserving empty cells', () 
     'plain,"a,b","say ""hello""","line\nbreak","return\rbreak",,,0,false\nnext',
   );
   expect(toCsv([])).toBe('');
+});
+
+it('prefixes formula-like strings so spreadsheets show them as text', () => {
+  expect(
+    toCsv([['=1+2', '+cmd', '-x', '@SUM(A1)', '  =pad', '\tTab', 'a=b']]),
+  ).toBe("'=1+2,'+cmd,'-x,'@SUM(A1),'  =pad,'\tTab,a=b");
+  expect(toCsv([[-5, 0, 'Chrome']])).toBe('-5,0,Chrome');
 });
 
 it('merges conditional classes and resolves conflicting Tailwind utilities', () => {
@@ -124,4 +133,34 @@ it('keeps a downloaded blob URL alive until the next timer tick', () => {
   expect(revokeObjectURL).not.toHaveBeenCalled();
   vi.runAllTimers();
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:test');
+});
+
+const LINK = '665200000000000000000001';
+
+it.each([
+  ['spring-gala', 'visits', 'csv', 'go-spring-gala-visits.csv'],
+  ['spring-gala', 'qrcode', 'png', 'go-spring-gala-qrcode.png'],
+  ['Event_2026.v2', 'visits', 'csv', 'go-Event_2026.v2-visits.csv'],
+  [
+    'legacy "quoted"/path\nnext',
+    'visits',
+    'csv',
+    'go-legacy_quoted_path_next-visits.csv',
+  ],
+  ['..', 'visits', 'csv', `go-${LINK}-visits.csv`],
+  ['', 'qrcode', 'png', `go-${LINK}-qrcode.png`],
+])(
+  'names the export for %j as go-<name>-<kind>',
+  (name, kind, extension, expected) => {
+    expect(exportFilename(name, kind, extension, LINK)).toBe(expected);
+  },
+);
+
+it('dates exports that are not about one link in UTC', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-09T23:30:00-05:00'));
+  expect(exportDate()).toBe('2026-12-10');
+  expect(exportFilename('blocked-links', exportDate(), 'csv')).toBe(
+    'go-blocked-links-2026-12-10.csv',
+  );
 });

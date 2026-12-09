@@ -5,7 +5,12 @@ import {
   TrashIcon,
 } from 'lucide-react';
 import dayjs from 'dayjs';
-import { downloadCsv, toCsv } from '@/Shared/Lib/Utils';
+import {
+  downloadCsv,
+  exportDate,
+  exportFilename,
+  toCsv,
+} from '@/Shared/Lib/Utils';
 import React, { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -241,7 +246,7 @@ const BlockedLinks = () => {
         link.comment,
       ]),
     ]);
-    downloadCsv(`blocked_links_export_${new Date().toISOString()}.csv`, csv);
+    downloadCsv(exportFilename('blocked-links', exportDate(), 'csv'), csv);
   }, [blockedLinks]);
 
   const handleSearch = (value: string) => {

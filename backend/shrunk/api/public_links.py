@@ -21,24 +21,22 @@ from shrunk.client.exceptions import (
 )
 from shrunk.client.links_async import create_public_link
 from shrunk.client.users_async import valid_netid
-from shrunk.util.string import valid_destination
+from shrunk.util.string import export_filename, valid_destination
 from bson.errors import InvalidId
 from datetime import datetime
 from typing import Any
-from shrunk.util.stats import anonymized_visit
 from shrunk.client.links_async import (
     get_public_link,
     get_link_info,
     patch_public_link,
     get_owner,
     visits_query,
-    visitor_id_for,
+    anonymized_visit_batches,
 )
 from shrunk.api.public_organizations import get_org_link
 from shrunk.http import ContractRoute, LegacyJSONResponse, json_default, openapi_json_body
 from collections.abc import AsyncIterator
 import json
-from collections import OrderedDict
 from shrunk.models.public_link import (
     PublicLink,
     PublicVisitQuery,
@@ -299,7 +297,9 @@ async def generate_qrcode(request: Request, link_id: str) -> Response:
     alias = info["alias"]
     png = await run_in_threadpool(qr_png, request.app.state.settings.public_origin + "/" + alias)
     return StreamingResponse(
-        iter([png]), media_type="image/png", headers={"Content-Disposition": f"attachment; filename={alias}-qrcode.png"}
+        iter([png]),
+        media_type="image/png",
+        headers={"Content-Disposition": f'attachment; filename="{export_filename(alias, "qrcode", "png", link_id)}"'},
     )
 
 
@@ -355,19 +355,13 @@ async def get_link_visits(request: Request, org_id: str, link_id: str) -> Respon
 
     async def generate() -> AsyncIterator[str]:
         yield '{"visits":['
-        first = True
-        visitor_ids: OrderedDict[str, ObjectId] = OrderedDict()
-        cursor = (
-            db.visits.find(visits_query(identifier, mid=query.mid, uid=query.uid)).batch_size(250).max_time_ms(30000)
-        )
-        async with cursor:
-            async for visit in cursor:
-                if not first:
-                    yield ","
-                first = False
-                # Same projection as the browser export: no source IP, no unlisted fields.
-                row = anonymized_visit(visit, await visitor_id_for(db, str(visit["source_ip"]), visitor_ids))
-                yield json.dumps(row, default=json_default, sort_keys=True, separators=(",", ":"))
+        separator = ""
+        # Same projection as the browser export: no source IP, no unlisted fields.
+        async for rows in anonymized_visit_batches(db, visits_query(identifier, mid=query.mid, uid=query.uid)):
+            yield separator + ",".join(
+                json.dumps(row, default=json_default, sort_keys=True, separators=(",", ":")) for row in rows
+            )
+            separator = ","
         yield "]}\n"
 
     return ClosingAsyncStreamingResponse(generate(), media_type="application/json")

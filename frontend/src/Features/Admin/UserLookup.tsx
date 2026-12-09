@@ -1,7 +1,12 @@
 import { TrashIcon } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { downloadCsv, toCsv } from '@/Shared/Lib/Utils';
+import {
+  downloadCsv,
+  exportDate,
+  exportFilename,
+  toCsv,
+} from '@/Shared/Lib/Utils';
 import { addRoleToUser, removeRoleFromUser } from '@/Features/Admin/Api';
 import { User, useUsers } from '@/Features/Admin/UsersContext';
 import useFuzzySearch from '@/Shared/Hooks/useFuzzySearch';
@@ -251,7 +256,7 @@ const UserLookup: React.FC = () => {
         user.linksCreated,
       ]),
     ]);
-    downloadCsv(`user_lookup_export_${new Date().toISOString()}.csv`, csv);
+    downloadCsv(exportFilename('user-lookup', exportDate(), 'csv'), csv);
   }, [filteredData, users]);
 
   const handleRolesChange = async (netid: string, newRoles: string[]) => {

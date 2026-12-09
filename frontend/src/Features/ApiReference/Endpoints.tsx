@@ -901,7 +901,7 @@ export function getEndpoints(
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer $SHRUNK_API_KEY"`,
         },
-        { label: 'Response', code: 'PNG Image: alias-qrcode.png' },
+        { label: 'Response', code: 'PNG Image: go-alias-qrcode.png' },
       ],
     },
   ];

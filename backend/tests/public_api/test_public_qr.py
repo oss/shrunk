@@ -86,7 +86,7 @@ def test_qr_link_types(subjects, token_hash, kind, owner_type, test_config):
         buf = BytesIO()
         segno.make(test_config["SHRUNK_PUBLIC_ORIGIN"] + "/link-alias").save(buf, kind="png", scale=10)
         assert replies[0].content == buf.getvalue()
-        assert replies[0].headers["content-disposition"] == "attachment; filename=link-alias-qrcode.png"
+        assert replies[0].headers["content-disposition"] == 'attachment; filename="go-link-alias-qrcode.png"'
         assert "content-length" not in replies[0].headers
     _, db = subjects
     assert db.visits.count_documents({}) == 0

@@ -7,7 +7,6 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from datetime import datetime
 from typing import Any
-from collections import OrderedDict
 from collections.abc import AsyncIterator
 from shrunk.client.orgs import org_summary_pipeline
 from starlette.exceptions import HTTPException
@@ -35,17 +34,17 @@ from shrunk.models.link import LinkBulkDelete, BULK_DELETE_SCHEMA
 from shrunk.models.link import LinkVisitCounts
 from shrunk.http import query_value
 from shrunk.client.links_async import get_overall_visits
-from shrunk.client.links_async import visits_query, visitor_id_for
+from shrunk.client.links_async import anonymized_visit_batches, visits_query
 from shrunk.models.link import LinkBrowserStats
 from shrunk.models.link import LinkGeoIpStats
 from shrunk.client.links_async import get_geoip_stats
 from shrunk.client.links_async import get_daily_visits
 from shrunk.models.link import LinkDailyVisits
 from shrunk.util.stats import daily_visit_range
-from shrunk.util.stats import anonymized_visit
 from shrunk.http import ClosingAsyncStreamingResponse
 from io import StringIO
 import csv
+from shrunk.util.string import export_filename
 from shrunk.util.stats import BrowserStats
 from starlette.concurrency import run_in_threadpool
 from shrunk.client.links_async import (
@@ -201,6 +200,8 @@ async def get_link_visits(request: Request, link_id: str) -> Response:
     db = request.app.state.db
     if "admin" not in request.state.roles and not await may_view(db, identifier, netid):
         raise HTTPException(403)
+    link = await db.urls.find_one({"_id": identifier}, {"alias": 1})
+    filename = export_filename(link.get("alias") if link else None, "visits", "csv", link_id)
 
     async def generate() -> AsyncIterator[str]:
         output = StringIO()
@@ -222,35 +223,32 @@ async def get_link_visits(request: Request, link_id: str) -> Response:
         yield output.getvalue()
         output.seek(0)
         output.truncate(0)
-        visitor_ids: OrderedDict[str, ObjectId] = OrderedDict()
-        cursor = db.visits.find({"link_id": identifier}).batch_size(250).max_time_ms(30000)
-        async with cursor:
-            async for visit in cursor:
-                row = anonymized_visit(visit, await visitor_id_for(db, str(visit["source_ip"]), visitor_ids))
-                writer.writerow(
-                    [
-                        safe_csv_cell(value)
-                        for value in [
-                            row["link_id"],
-                            row["alias"],
-                            row["visitor_id"],
-                            row.get("mid", ""),
-                            row.get("uid", ""),
-                            row["user_agent"],
-                            row["referer"],
-                            row["state_code"],
-                            row["country_code"],
-                            row["time"].isoformat(),
-                        ]
+        async for rows in anonymized_visit_batches(db, {"link_id": identifier}):
+            writer.writerows(
+                [
+                    safe_csv_cell(value)
+                    for value in [
+                        row["link_id"],
+                        row["alias"],
+                        row["visitor_id"],
+                        row.get("mid", ""),
+                        row.get("uid", ""),
+                        row["user_agent"],
+                        row["referer"],
+                        row["state_code"],
+                        row["country_code"],
+                        row["time"].isoformat(),
                     ]
-                )
-                yield output.getvalue()
-                output.seek(0)
-                output.truncate(0)
+                ]
+                for row in rows
+            )
+            yield output.getvalue()
+            output.seek(0)
+            output.truncate(0)
 
     return ClosingAsyncStreamingResponse(
         () if request.method == "HEAD" else generate(),
-        headers={"content-disposition": f"attachment; filename={link_id}.csv", "Content-Type": "text/csv"},
+        headers={"content-disposition": f'attachment; filename="{filename}"', "Content-Type": "text/csv"},
     )
 
 

@@ -2,7 +2,13 @@ import re
 from ipaddress import ip_address
 from urllib.parse import urlsplit, urlunsplit
 
-__all__ = ["get_domain", "validate_url"]
+__all__ = ["export_filename", "get_domain", "validate_url"]
+
+
+def export_filename(name: object, kind: str, extension: str, fallback: str) -> str:
+    """`go-<name>-<kind>.<extension>` for downloads; legacy aliases may hold characters unsafe in a header."""
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._") if isinstance(name, str) else ""
+    return f"go-{safe or fallback}-{kind}.{extension}"
 
 
 def get_domain(long_url: str) -> str:
