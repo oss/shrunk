@@ -1,7 +1,14 @@
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS outlook-assets
+# Every replica serves the same existing add-in without downloading files at startup.
+ADD https://github.com/oss/shrunk-outlook-addin/releases/download/v1.2.6/shrunk-prod-dist.zip /tmp/outlook.zip
+RUN echo "b866b3d11f7a05c0b37a72a2a417dd2812f236b9ece7c65373c0873ddfecdeb1  /tmp/outlook.zip" | sha256sum -c - \
+    && python -m zipfile -e /tmp/outlook.zip /tmp/outlook
+
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS runtime-base
 WORKDIR /usr/shrunk/backend
 ENV PATH="/usr/shrunk/backend/.venv/bin:$PATH" SHRUNK_SEED_DATABASE=0
 RUN apt-get update && apt-get install -y --no-install-recommends libldap2 libsasl2-2 libpcre2-8-0 && rm -rf /var/lib/apt/lists/*
+COPY --from=outlook-assets /tmp/outlook/shrunk-prod-dist/ /var/www/outlook/prod/
 EXPOSE 3050
 ENTRYPOINT ["./entrypoint.sh"]
 

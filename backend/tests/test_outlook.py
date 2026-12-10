@@ -129,6 +129,32 @@ def test_update_failure_is_reported(outlook_app: Flask, monkeypatch: pytest.Monk
     update.assert_called_once_with()
 
 
+def test_production_addin_is_packaged(outlook_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    setattr(outlook_app, "client", Mock(record_visit=Mock()))
+    monkeypatch.setattr(shrunk, "_init_shrunk_client", lambda: None)
+    monkeypatch.setattr(shrunk, "_init_roles", lambda: None)
+    client = outlook_app.test_client()
+
+    manifest = client.get("/outlook/assets/prod/manifest.xml")
+    assert manifest.status_code == 200
+    assert (
+        hashlib.sha256(manifest.data).hexdigest() == "7ed6f2269e27d8b7e0011646840a7b302a857ce4f717f7e124437014c4e79f1a"
+    )
+    for filename in (
+        "taskpane.html",
+        "commands.html",
+        "taskpane.js",
+        "commands.js",
+        "polyfill.js",
+        "assets/icon-64.png",
+    ):
+        response = client.get(f"/outlook/assets/prod/{filename}")
+        assert response.status_code == 200
+        assert response.data
+
+    assert client.get("/outlook/assets/prod/missing.js").status_code == 404
+
+
 @pytest.mark.parametrize("env", ["dev", "prod"])
 @pytest.mark.parametrize("filename", ["manifest.xml", "nested/icon.png"])
 def test_asset_allowlist_and_path_safety(

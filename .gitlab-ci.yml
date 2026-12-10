@@ -418,6 +418,8 @@ accessibility-test:
         "301 https://example.com/"|"302 https://example.com/"|"307 https://example.com/"|"308 https://example.com/") ;;
         *) echo "Seeded redirect failed ($redirect)" >&2; exit 1 ;;
       esac
+    - curl --fail --silent --show-error --max-time 10 "http://$PA11Y_URL/outlook/assets/prod/manifest.xml" --output /tmp/outlook-manifest.xml
+    - echo "7ed6f2269e27d8b7e0011646840a7b302a857ce4f717f7e124437014c4e79f1a  /tmp/outlook-manifest.xml" | sha256sum -c -
     - mkdir -p ".ci/tested-${THEME}"
     - cp .ci/image-digests/frontend .ci/image-digests/backend ".ci/tested-${THEME}/"
   artifacts:
