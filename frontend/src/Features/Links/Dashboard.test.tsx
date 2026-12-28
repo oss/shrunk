@@ -17,7 +17,16 @@ vi.mock('@/App/useSession', () => ({
 }));
 vi.mock('@/Features/Links/DashboardSearch', () => ({ default: () => null }));
 vi.mock('@/Features/Links/CreateLinkDrawer', () => ({ default: () => null }));
-vi.mock('@/Features/Links/BulkLinkActions', () => ({ default: () => null }));
+// Keeps the refresh the Dashboard hands to the bulk actions (and so to the export dialog).
+const bulkActions = vi.hoisted(() => ({
+  onRefresh: undefined as undefined | (() => Promise<void>),
+}));
+vi.mock('@/Features/Links/BulkLinkActions', () => ({
+  default: ({ onRefresh }: { onRefresh: () => Promise<void> }) => {
+    bulkActions.onRefresh = onRefresh;
+    return null;
+  },
+}));
 vi.mock('@/Features/Links/LinkCard', () => ({
   default: ({ linkInfo }: { linkInfo: Link }) => <div>{linkInfo.title}</div>,
 }));
@@ -85,4 +94,42 @@ it('preserves loaded links after a page fails and retries the failed page', asyn
       pagination: { skip: 1, limit: 10 },
     }),
   );
+});
+
+it('rejects the bulk actions refresh when reloading the links fails', async () => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.mocked(searchLinks)
+    .mockResolvedValueOnce({
+      count: 1,
+      results: [{ _id: '1', title: 'First link' }],
+    })
+    .mockRejectedValueOnce(new Error('offline'));
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('First link')).toBeInTheDocument();
+  // `refetch` resolves even when it fails; the export dialog relies on a rejection to keep its Refresh offer.
+  await expect(act(() => bulkActions.onRefresh!())).rejects.toThrow('offline');
 });

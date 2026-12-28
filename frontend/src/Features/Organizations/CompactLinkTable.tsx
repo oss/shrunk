@@ -47,6 +47,7 @@ const CompactLinkTable = ({
     loading,
     isError,
     refresh,
+    refreshOrThrow,
     transfer,
     remove,
     query: searchQuery,
@@ -157,7 +158,7 @@ const CompactLinkTable = ({
               visibleSelectedCount={visibleSelectedCount}
               totalVisible={paginatedLinks.length}
               onClear={clearSelection}
-              onRefresh={refresh}
+              onRefresh={refreshOrThrow}
             />
           </TooltipProvider>
         </div>

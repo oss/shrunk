@@ -23,6 +23,12 @@ export function useOrganizationLinks(
     await query.refetch();
   };
 
+  /** Like `refresh`, but rejects when the refetch fails (`refetch` itself resolves with the error). */
+  const refreshOrThrow = async () => {
+    const result = await query.refetch();
+    if (result.isError) throw result.error;
+  };
+
   const transferMutation = useMutation({
     mutationFn: ({ id, owner }: { id: string; owner: LinkSharedWith }) =>
       transferLink(id, owner),
@@ -45,6 +51,7 @@ export function useOrganizationLinks(
     loading: query.isPending,
     isError: query.isError,
     refresh,
+    refreshOrThrow,
     transfer: transferMutation.mutateAsync,
     remove: deleteMutation.mutateAsync,
   };

@@ -37,7 +37,7 @@ from shrunk.client.link_policy import (
 )
 from shrunk.client import aggregations
 from shrunk.client.security_async import security_risk_detected
-from shrunk.util.stats import anonymized_visit
+from shrunk.util.stats import BrowserStats, anonymized_visit
 from pymongo.errors import BulkWriteError, DuplicateKeyError, ExecutionTimeout
 from werkzeug.exceptions import BadRequest, ServiceUnavailable
 from pymongo import ReadPreference
@@ -171,9 +171,35 @@ def visits_query(link_id: ObjectId, source: str | None = None, *, mid: Any = Non
     return query
 
 
-async def get_geoip_stats(db: AsyncDatabase[dict[str, Any]], link_id: ObjectId, source: str | None) -> dict[str, Any]:
-    rows = await (await db.visits.aggregate(link_geoip_pipeline(link_id, source=source), maxTimeMS=30000)).to_list()
+async def get_geoip_stats(
+    db: AsyncDatabase[dict[str, Any]],
+    link_id: ObjectId,
+    source: str | None,
+    time_range: tuple[datetime, datetime] | None = None,
+) -> dict[str, Any]:
+    pipeline = link_geoip_pipeline(link_id, source=source, time_range=time_range)
+    rows = await (await db.visits.aggregate(pipeline, maxTimeMS=30000)).to_list()
     return rows[0]
+
+
+async def period_visit_counts(
+    db: AsyncDatabase[dict[str, Any]], link_id: ObjectId, time_range: tuple[datetime, datetime]
+) -> dict[str, int]:
+    """Visits, and distinct visitors, to the link within ``time_range``."""
+    pipeline: list[dict[str, Any]] = [
+        {"$match": {"link_id": link_id, "time": {"$gte": time_range[0], "$lte": time_range[1]}}},
+        {"$group": {"_id": "$tracking_id", "visits": {"$sum": 1}}},
+        {"$group": {"_id": None, "total_visits": {"$sum": "$visits"}, "unique_visits": {"$sum": 1}}},
+    ]
+    rows = await (await db.visits.aggregate(pipeline, allowDiskUse=True, maxTimeMS=30000)).to_list()
+    return (
+        {"total_visits": rows[0]["total_visits"], "unique_visits": rows[0]["unique_visits"]}
+        if rows
+        else {
+            "total_visits": 0,
+            "unique_visits": 0,
+        }
+    )
 
 
 async def get_daily_visits(
@@ -185,12 +211,53 @@ async def get_daily_visits(
     query: dict[str, Any] = {"link_id": link_id}
     if source:
         query["source"] = source
-    pipeline: list[dict[str, Any]] = [
-        {"$match": query},
-        {"$match": {"time": {"$gte": date_range[0], "$lte": date_range[1]}}},
-        *cast(list[dict[str, Any]], aggregations.visits_aggregation),
-    ]
+    # Every visit of the link, not just the range: first-time visitors are new to the link, not to the range.
+    # ponytail: scans the link's whole history; store each visitor's first visit if busy links get slow.
+    pipeline: list[dict[str, Any]] = [{"$match": query}, *aggregations.visits_aggregation(*date_range)]
     return await (await db.visits.aggregate(pipeline, allowDiskUse=True, maxTimeMS=30000)).to_list()
+
+
+async def browser_stats(
+    db: AsyncDatabase[dict[str, Any]],
+    link_id: ObjectId,
+    source: str | None,
+    time_range: tuple[datetime, datetime] | None = None,
+) -> BrowserStats:
+    """Browser, platform and referrer counts over the link's visits (within ``time_range``, if given)."""
+    query = visits_query(link_id, source)
+    if time_range is not None:
+        query["time"] = {"$gte": time_range[0], "$lte": time_range[1]}
+    cursor = db.visits.find(query, {"user_agent": 1, "referer": 1}).batch_size(250).max_time_ms(30000)
+    stats = BrowserStats()
+    batch: list[dict[str, Any]] = []
+    try:
+        async for visit in cursor:
+            batch.append(visit)
+            if len(batch) == 250:
+                await run_in_threadpool(stats.add, batch)
+                batch.clear()
+    finally:
+        await cursor.close()
+    if batch:
+        await run_in_threadpool(stats.add, batch)
+    return stats
+
+
+async def viewable_links(
+    db: AsyncDatabase[dict[str, Any]], link_ids: list[ObjectId], netid: str, is_admin: bool
+) -> dict[ObjectId, dict[str, Any]]:
+    """The requested links ``netid`` may view, by id: the ``may_view`` rule, minus deleted links for non-admins.
+
+    Deleted links are hidden as ``GET /link/{id}`` hides them, since the export includes title and destination.
+    """
+    query: dict[str, Any] = {"_id": {"$in": link_ids}}
+    if not is_admin:
+        orgs = await (await db.organizations.aggregate(org_summary_pipeline(netid, True))).to_list()
+        query = {
+            **link_view_access_query({"$in": link_ids}, netid, [org["id"] for org in orgs]),
+            "deleted": {"$ne": True},
+        }
+    return {link["_id"]: link async for link in db.urls.find(query)}
 
 
 async def alias_is_duplicate(db: AsyncDatabase[dict[str, Any]], alias: str, is_tracking_pixel: bool) -> bool:

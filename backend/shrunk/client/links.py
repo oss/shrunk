@@ -1,6 +1,7 @@
 """Database-level interactions for shrunk."""
 
-from typing import Optional, List, Any, Dict
+from typing import Optional, List, Any, Dict, Tuple
+from datetime import datetime
 from html import escape
 
 
@@ -109,6 +110,7 @@ def link_geoip_pipeline(
     link_id: Optional[ObjectId] = None,
     alias: Optional[str] = None,
     source: Optional[str] = None,
+    time_range: Optional[Tuple[datetime, datetime]] = None,
 ) -> List[Dict[str, Any]]:
     if alias is not None:
         assert link_id is not None
@@ -123,6 +125,8 @@ def link_geoip_pipeline(
 
         if source:
             match["$match"]["source"] = source
+        if time_range is not None:
+            match["$match"]["time"] = {"$gte": time_range[0], "$lte": time_range[1]}
 
         aggregation.append(match)
     aggregation.append(

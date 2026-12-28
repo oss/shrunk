@@ -161,7 +161,7 @@ interface DateRangeProps {
   onChange: (beginDate?: Date, endDate?: Date) => void;
 }
 
-function DatePicker({
+export function DatePicker({
   label,
   value,
   onChange,

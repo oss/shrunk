@@ -1,5 +1,36 @@
 import { clsx, ClassValue } from 'clsx';
+import dayjs, { Dayjs } from 'dayjs';
+import timezone from 'dayjs/plugin/timezone';
+import utc from 'dayjs/plugin/utc';
 import { twMerge } from 'tailwind-merge';
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+/** Daily statistics follow Rutgers' calendar: Eastern time, with daylight saving (matches the backend). */
+export const REPORTING_TIMEZONE = 'America/New_York';
+
+/** Today's Eastern date, `YYYY-MM-DD`, `days` days from now. */
+export function reportingDate(days = 0): string {
+  return dayjs().tz(REPORTING_TIMEZONE).add(days, 'day').format('YYYY-MM-DD');
+}
+
+/**
+ * The start or end of an Eastern calendar day, whatever the browser's time zone. `day` is `YYYY-MM-DD`, or a date
+ * picked in a calendar (whose local year, month and day name the day).
+ */
+export function reportingDay(day: string | Date, edge: 'start' | 'end'): Dayjs {
+  const date = typeof day === 'string' ? day : dayjs(day).format('YYYY-MM-DD');
+  return dayjs.tz(
+    `${date}T${edge === 'start' ? '00:00:00' : '23:59:59.999'}`,
+    REPORTING_TIMEZONE,
+  );
+}
+
+/** The local-midnight `Date` a calendar control shows for an Eastern day from `reportingDay`. */
+export function calendarDate(day: Dayjs): Date {
+  return dayjs(day.tz(REPORTING_TIMEZONE).format('YYYY-MM-DD')).toDate();
+}
 
 /**
  * `go-<name>-<kind>.<extension>`, the name every export downloads as (matches the backend's
@@ -11,15 +42,24 @@ export function exportFilename(
   extension: string,
   fallback = '',
 ): string {
-  const safe = name
-    .replace(/[^A-Za-z0-9_.-]+/g, '_')
-    .replace(/^[._]+|[._]+$/g, '');
-  return `go-${safe || fallback}-${kind}.${extension}`;
+  return `go-${safeFilename(name) || fallback}-${kind}.${extension}`;
+}
+
+function safeFilename(name: string): string {
+  return name.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^[._]+|[._]+$/g, '');
 }
 
 /** Today's UTC date as YYYY-MM-DD, for exports that aren't about one link. */
 export function exportDate(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+/** `go-<Eastern YYYYMMDD>-bulk-statistics.csv`, or a typed name made filename-safe with `.csv` added. */
+export function bulkStatsFilename(custom = ''): string {
+  const safe = safeFilename(custom.trim());
+  if (!safe)
+    return `go-${reportingDate().replace(/-/g, '')}-bulk-statistics.csv`;
+  return /\.csv$/i.test(safe) ? safe : `${safe}.csv`;
 }
 
 /**

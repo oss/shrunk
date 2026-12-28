@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  bulkStatsFilename,
+  calendarDate,
   cn,
+  reportingDate,
+  reportingDay,
   daysBetween,
   downloadBlob,
   downloadCsv,
@@ -155,6 +159,52 @@ it.each([
     expect(exportFilename(name, kind, extension, LINK)).toBe(expected);
   },
 );
+
+it('names bulk statistics exports by Eastern date unless a name is typed', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-09T23:30:00-05:00'));
+  expect(bulkStatsFilename()).toBe('go-20261209-bulk-statistics.csv');
+  expect(bulkStatsFilename('  ../')).toBe('go-20261209-bulk-statistics.csv');
+  expect(bulkStatsFilename('Fall report')).toBe('Fall_report.csv');
+  expect(bulkStatsFilename('q3.CSV')).toBe('q3.CSV');
+  expect(bulkStatsFilename('a/b"c.csv')).toBe('a_b_c.csv');
+});
+
+it('reports days in Eastern time, through daylight saving changes', () => {
+  // Winter (EST, UTC-5) and summer (EDT, UTC-4) days.
+  expect(reportingDay('2026-12-01', 'start').toISOString()).toBe(
+    '2026-12-01T05:00:00.000Z',
+  );
+  expect(reportingDay('2026-12-01', 'end').toISOString()).toBe(
+    '2026-12-02T04:59:59.999Z',
+  );
+  expect(reportingDay('2026-07-04', 'start').toISOString()).toBe(
+    '2026-07-04T04:00:00.000Z',
+  );
+  // 2026-03-08 is 23 hours long; 2026-11-01 is 25.
+  expect(reportingDay('2026-03-08', 'end').toISOString()).toBe(
+    '2026-03-09T03:59:59.999Z',
+  );
+  expect(reportingDay('2026-11-01', 'end').toISOString()).toBe(
+    '2026-11-02T04:59:59.999Z',
+  );
+  // A day picked in a calendar is the local date shown, sent with its Eastern offset.
+  expect(reportingDay(new Date(2026, 11, 1), 'start').format()).toBe(
+    '2026-12-01T00:00:00-05:00',
+  );
+  expect(calendarDate(reportingDay('2026-12-01', 'end'))).toEqual(
+    new Date(2026, 11, 1),
+  );
+});
+
+it("takes today's date from Eastern time", () => {
+  vi.useFakeTimers();
+  // 23:30 Eastern on Dec 9 is already Dec 10 in UTC.
+  vi.setSystemTime(new Date('2026-12-10T04:30:00Z'));
+  expect(reportingDate()).toBe('2026-12-09');
+  expect(reportingDate(-30)).toBe('2026-11-09');
+  expect(bulkStatsFilename()).toBe('go-20261209-bulk-statistics.csv');
+});
 
 it('dates exports that are not about one link in UTC', () => {
   vi.useFakeTimers();

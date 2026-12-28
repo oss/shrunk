@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { ArrowRightLeftIcon, Trash2Icon, UsersIcon, XIcon } from 'lucide-react';
+import {
+  ArrowRightLeftIcon,
+  CloudDownloadIcon,
+  Trash2Icon,
+  UsersIcon,
+  XIcon,
+} from 'lucide-react';
+import BulkExportModal from '@/Features/Links/BulkExportModal';
 import { Button } from '@/Shared/ui/button';
 import { Checkbox } from '@/Shared/ui/checkbox';
 import {
@@ -57,6 +64,7 @@ export default function BulkLinkActions({
   const [shareOpen, setShareOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const bulkActions = useBulkLinkActions(selectedIds, onClear, onRefresh);
 
   const share = async (activeTab: 'netid' | 'org', entity: Collaborator) => {
@@ -78,6 +86,13 @@ export default function BulkLinkActions({
   };
 
   const actions = [
+    {
+      label: 'Export',
+      disabled: false,
+      reason: '',
+      open: () => setExportOpen(true),
+      icon: CloudDownloadIcon,
+    },
     {
       label: 'Share',
       disabled: shareDisabled || bulkActions.isPending,
@@ -186,6 +201,12 @@ export default function BulkLinkActions({
         onOk={() => setShareOpen(false)}
         onCancel={() => setShareOpen(false)}
         multipleMasters
+      />
+      <BulkExportModal
+        visible={exportOpen}
+        linkIds={selectedIds}
+        onClose={() => setExportOpen(false)}
+        onRefresh={onRefresh}
       />
       <BulkTransferModal
         visible={transferOpen}

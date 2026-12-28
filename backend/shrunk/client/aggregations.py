@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, Dict
 from collections import OrderedDict
 
@@ -23,13 +24,29 @@ chunk_months = {
     }
 }
 
+# Daily statistics are reported in Rutgers' calendar: Eastern time, with daylight saving.
+REPORTING_TIMEZONE = "America/New_York"
+
+COUNTS = ("all_visits", "first_time_visits", "unique_visits")
+
+
+def _day(field: str) -> Dict[str, Any]:
+    return {
+        part: {f"${operator}": {"date": field, "timezone": REPORTING_TIMEZONE}}
+        for part, operator in (("year", "year"), ("month", "month"), ("day", "dayOfMonth"))
+    }
+
+
+def _counts(**values: Any) -> Dict[str, Any]:
+    return {name: {"$sum": values.get(name, 0)} for name in COUNTS}
+
+
 make_sortable = {
     "$project": {
         "month": "$_id.month",
         "year": "$_id.year",
         "day": "$_id.day",
-        "first_time_visits": 1,
-        "all_visits": 1,
+        **{name: 1 for name in COUNTS},
     }
 }
 
@@ -43,60 +60,42 @@ chronological_sort = {
     )
 }
 
-clean_results = {
-    "$project": {
-        "first_time_visits": 1,
-        "all_visits": 1,
-    }
-}
+clean_results = {"$project": {name: 1 for name in COUNTS}}
 
 
-visits_aggregation = [
-    {
-        "$facet": {
-            "totals": [
-                {
-                    "$group": {
-                        "_id": {
-                            "year": {"$year": "$time"},
-                            "month": {"$month": "$time"},
-                            "day": {"$dayOfMonth": "$time"},
-                        },
-                        "all_visits": {"$sum": 1},
-                        "first_time_visits": {"$sum": 0},
-                    }
-                }
-            ],
-            "firsts": [
-                {"$group": {"_id": "$tracking_id", "first": {"$min": "$time"}}},
-                {
-                    "$group": {
-                        "_id": {
-                            "year": {"$year": "$first"},
-                            "month": {"$month": "$first"},
-                            "day": {"$dayOfMonth": "$first"},
-                        },
-                        "all_visits": {"$sum": 0},
-                        "first_time_visits": {"$sum": 1},
-                    }
-                },
-            ],
-        }
-    },
-    {"$project": {"rows": {"$concatArrays": ["$totals", "$firsts"]}}},
-    {"$unwind": "$rows"},
-    {"$replaceRoot": {"newRoot": "$rows"}},
-    {
-        "$group": {
-            "_id": "$_id",
-            "all_visits": {"$sum": "$all_visits"},
-            "first_time_visits": {"$sum": "$first_time_visits"},
-        }
-    },
-    make_sortable,
-    chronological_sort,
-    clean_results,
-]
+def visits_aggregation(start: datetime, end: datetime) -> list[Dict[str, Any]]:
+    """Per Eastern day in [start, end]: all visits; unique visits (distinct visitors that day); first-time visits
+    (visitors whose first-ever visit to the link was that day). Expects every visit of the link, not just the range,
+    since a visitor's first visit can come before it."""
+    in_range = {"$gte": start, "$lte": end}
+    return [
+        {
+            "$facet": {
+                "totals": [
+                    {"$match": {"time": in_range}},
+                    {"$group": {"_id": _day("$time"), **_counts(all_visits=1)}},
+                ],
+                "firsts": [
+                    {"$group": {"_id": "$tracking_id", "first": {"$min": "$time"}}},
+                    {"$match": {"first": in_range}},
+                    {"$group": {"_id": _day("$first"), **_counts(first_time_visits=1)}},
+                ],
+                "uniques": [
+                    {"$match": {"time": in_range}},
+                    {"$group": {"_id": {"day": _day("$time"), "visitor": "$tracking_id"}}},
+                    {"$group": {"_id": "$_id.day", **_counts(unique_visits=1)}},
+                ],
+            }
+        },
+        {"$project": {"rows": {"$concatArrays": ["$totals", "$firsts", "$uniques"]}}},
+        {"$unwind": "$rows"},
+        {"$replaceRoot": {"newRoot": "$rows"}},
+        {"$group": {"_id": "$_id", **{name: {"$sum": f"${name}"} for name in COUNTS}}},
+        make_sortable,
+        chronological_sort,
+        clean_results,
+    ]
+
 
 endpoint_stats_pipeline: list[Dict[str, Any]] = [
     {

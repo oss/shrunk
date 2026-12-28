@@ -153,6 +153,26 @@ export async function transferLinksBulk(
   });
 }
 
+/** One CSV of the chosen statistics for every link; dates are ISO strings bounding the daily counts. */
+export async function getLinksStatsBulk(
+  body: {
+    link_ids: string[];
+    sections: string[];
+    start_date?: string;
+    end_date?: string;
+  },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  return api('link/stats_bulk', {
+    method: 'POST',
+    body,
+    signal,
+    responseType: 'blob',
+    // The export dialog shows its own error.
+    headers: suppressToastHeader,
+  });
+}
+
 export async function transferLink(
   linkId: string,
   owner: LinkSharedWith,

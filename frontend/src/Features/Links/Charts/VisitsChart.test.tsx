@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import dayjs from 'dayjs';
 import { expect, it, vi } from 'vitest';
+import { reportingDay } from '@/Shared/Lib/Utils';
 import VisitsChart from './VisitsChart';
 
 vi.mock('@/Shared/ui/chart', () => ({
@@ -10,9 +10,10 @@ vi.mock('@/Shared/ui/chart', () => ({
   ChartTooltipContent: () => null,
 }));
 
+// Ranges are Eastern days, as the Stats page builds them.
 const dateRange = {
-  start: dayjs('2026-10-01').startOf('day'),
-  end: dayjs('2026-10-19').endOf('day'),
+  start: reportingDay('2026-10-01', 'start'),
+  end: reportingDay('2026-10-19', 'end'),
 };
 
 it('uses the requested dates when mounted again instead of resetting its own range', () => {
@@ -63,13 +64,15 @@ it('exposes dates and both series as table data without shifting UTC bucket date
             _id: { year: 2026, month: 10, day: 4 },
             all_visits: 65,
             first_time_visits: 18,
+            unique_visits: 30,
           },
         ],
       }}
     />,
   );
   const table = screen.getByRole('table', { name: 'Daily link visits' });
-  const row = within(table).getByRole('row', { name: 'Oct 4, 2026 65 18' });
+  // The Unique Visits series is distinct visitors that day, not first-time visitors.
+  const row = within(table).getByRole('row', { name: 'Oct 4, 2026 65 30' });
   expect(within(row).getByRole('rowheader')).toHaveTextContent('Oct 4, 2026');
 });
 

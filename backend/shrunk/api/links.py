@@ -31,10 +31,14 @@ from shrunk.models.link import LinkBulkTransfer, TRANSFER_BULK_SCHEMA
 from shrunk.client.links_async import transfer_bulk
 from shrunk.client.links_async import delete_bulk_transactional
 from shrunk.models.link import LinkBulkDelete, BULK_DELETE_SCHEMA
+from shrunk.models.link import LinkBulkStats, BULK_STATS_SCHEMA
+from shrunk.client.links_async import browser_stats, period_visit_counts, viewable_links
+from shrunk.client.aggregations import REPORTING_TIMEZONE
+from zoneinfo import ZoneInfo
 from shrunk.models.link import LinkVisitCounts
 from shrunk.http import query_value
 from shrunk.client.links_async import get_overall_visits
-from shrunk.client.links_async import anonymized_visit_batches, visits_query
+from shrunk.client.links_async import anonymized_visit_batches
 from shrunk.models.link import LinkBrowserStats
 from shrunk.models.link import LinkGeoIpStats
 from shrunk.client.links_async import get_geoip_stats
@@ -45,8 +49,6 @@ from shrunk.http import ClosingAsyncStreamingResponse
 from io import StringIO
 import csv
 from shrunk.util.string import export_filename
-from shrunk.util.stats import BrowserStats
-from starlette.concurrency import run_in_threadpool
 from shrunk.client.links_async import (
     long_url_is_blocked,
     alias_is_duplicate,
@@ -116,24 +118,7 @@ async def get_link_browser_stats(request: Request, link_id: str) -> Response:
     identifier = ObjectId(link_id)
     if "admin" not in request.state.roles and not await may_view(request.app.state.db, identifier, netid):
         raise HTTPException(403)
-    db = request.app.state.db
-    cursor = (
-        db.visits.find(visits_query(identifier, query_value(request, "source")), {"user_agent": 1, "referer": 1})
-        .batch_size(250)
-        .max_time_ms(30000)
-    )
-    stats = BrowserStats()
-    batch: list[dict[str, Any]] = []
-    try:
-        async for visit in cursor:
-            batch.append(visit)
-            if len(batch) == 250:
-                await run_in_threadpool(stats.add, batch)
-                batch.clear()
-    finally:
-        await cursor.close()
-    if batch:
-        await run_in_threadpool(stats.add, batch)
+    stats = await browser_stats(request.app.state.db, identifier, query_value(request, "source"))
     return LegacyJSONResponse(LinkBrowserStats(**stats.result()))
 
 
@@ -163,19 +148,24 @@ async def get_link_visit_stats(request: Request, link_id: str) -> Response:
     identifier = ObjectId(link_id)
     if "admin" not in request.state.roles and not await may_view(request.app.state.db, identifier, netid):
         raise HTTPException(403)
+    date_range = valid_visit_range(query_value(request, "start_date"), query_value(request, "end_date"))
+    visits = await get_daily_visits(request.app.state.db, identifier, date_range, query_value(request, "source"))
+    return LegacyJSONResponse(LinkDailyVisits(visits=visits))
+
+
+def valid_visit_range(start: str | None, end: str | None) -> tuple[datetime, datetime]:
     try:
-        start, end = daily_visit_range(query_value(request, "start_date"), query_value(request, "end_date"))
+        start_date, end_date = daily_visit_range(start, end)
     except (ValueError, OverflowError) as error:
         raise ApiProblem(400, "INVALID_DATE", "Provide valid ISO 8601 dates.") from error
-    if start > end:
+    if start_date > end_date:
         raise ApiProblem(
             400,
             "INVALID_DATE_RANGE",
             "The start date must be before the end date.",
             fields={"start_date": "Choose a date before the end date."},
         )
-    visits = await get_daily_visits(request.app.state.db, identifier, (start, end), query_value(request, "source"))
-    return LegacyJSONResponse(LinkDailyVisits(visits=visits))
+    return start_date, end_date
 
 
 def safe_csv_cell(value: Any) -> Any:
@@ -361,6 +351,109 @@ async def delete_links_bulk(request: Request) -> Response:
             {"errors": ["Unable to delete one or more links."], "failed_ids": error.failed_ids}, 403
         )
     return Response("", 204, media_type="text/html")
+
+
+def _counts(section: str, counts: dict[str, int]) -> list[list[Any]]:
+    return [[section, name, n] for name, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+
+
+async def _bulk_stats_rows(
+    db: Any, link: dict[str, Any], sections: set[str], date_range: tuple[datetime, datetime]
+) -> list[list[Any]]:
+    """One link's ``[section, name, value]`` rows, in the order the sections are listed in BULK_STATS_SECTIONS.
+
+    Every visit statistic covers ``date_range`` only; title, destination and created date describe the link.
+    """
+    link_id = link["_id"]
+    rows: list[list[Any]] = []
+    if "summary" in sections:
+        created = link.get("timeCreated")
+        counts = await period_visit_counts(db, link_id, date_range)
+        rows += [
+            ["summary", "title", link.get("title", "")],
+            ["summary", "destination", link.get("long_url", "")],
+            ["summary", "created", created.isoformat() if isinstance(created, datetime) else ""],
+            ["summary", "total_visits", counts["total_visits"]],
+            ["summary", "unique_visits", counts["unique_visits"]],
+        ]
+    daily = (("visits", "all_visits"), ("unique-visitors", "unique_visits"), ("first-time-visits", "first_time_visits"))
+    if sections & {section for section, _ in daily}:
+        days = await get_daily_visits(db, link_id, date_range, None)
+        for section, field in daily:
+            if section in sections:
+                rows += [[section, "{year:04d}-{month:02d}-{day:02d}".format(**day["_id"]), day[field]] for day in days]
+    if "locations" in sections:
+        geoip = await get_geoip_stats(db, link_id, None, date_range)
+        rows += _counts("country", {row["code"]: row["value"] for row in geoip["world"]})
+        rows += _counts("us-state", {row["code"]: row["value"] for row in geoip["us"]})
+    if sections & {"browsers", "platforms", "referrers"}:
+        # Full counts, not the top five the Stats page charts.
+        stats = await browser_stats(db, link_id, None, date_range)
+        for section, name, counts in (
+            ("browsers", "browser", stats.browsers),
+            ("platforms", "platform", stats.platforms),
+            ("referrers", "referrer", stats.referers),
+        ):
+            if section in sections:
+                rows += _counts(name, counts)
+    return rows
+
+
+@router.post(
+    "/stats_bulk",
+    name="link.get_links_stats_bulk",
+    response_class=Response,
+    openapi_extra=openapi_core_body(BULK_STATS_SCHEMA),
+    responses={200: {"description": "Statistics CSV", "content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+async def get_links_stats_bulk(request: Request) -> Response:
+    data = await schema_json(request, LinkBulkStats, BULK_STATS_SCHEMA)
+    netid = await current_user(request)
+    db = request.app.state.db
+    # No start date means each link's whole history.
+    date_range = valid_visit_range(data.start_date or "1970-01-01T00:00:00+00:00", data.end_date)
+    ids = [ObjectId(value) for value in data.link_ids]
+    links = await viewable_links(db, ids, netid, "admin" in request.state.roles)
+    failed = [str(link_id) for link_id in ids if link_id not in links]
+    if failed:
+        return LegacyJSONResponse({"errors": ["Unable to export one or more links."], "failed_ids": failed}, 403)
+    sections = set(data.sections)
+    eastern = ZoneInfo(REPORTING_TIMEZONE)
+    filename = f"go-{datetime.now(eastern):%Y%m%d}-bulk-statistics.csv"
+    # File-level rows (no link) say which period every visit statistic covers.
+    period = [
+        [
+            "",
+            "",
+            "period",
+            "from",
+            date_range[0].astimezone(eastern).date().isoformat() if data.start_date else "all time",
+        ],
+        ["", "", "period", "to", date_range[1].astimezone(eastern).date().isoformat()],
+        ["", "", "period", "timezone", REPORTING_TIMEZONE],
+    ]
+
+    async def generate() -> AsyncIterator[str]:
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["link_id", "alias", "section", "name", "value"])
+        writer.writerows(period)
+        # ponytail: a few queries per link, one link at a time; fine for a page of links. If 1,000-link
+        # exports get slow, group visits by link_id across all ids in one aggregation instead.
+        for link_id in ids:
+            link = links[link_id]
+            rows = await _bulk_stats_rows(db, link, sections, date_range)
+            writer.writerows(
+                [safe_csv_cell(value) for value in [str(link_id), link.get("alias", ""), *row]] for row in rows
+            )
+            yield output.getvalue()
+            output.seek(0)
+            output.truncate(0)
+
+    return ClosingAsyncStreamingResponse(
+        generate(),
+        headers={"content-disposition": f'attachment; filename="{filename}"', "Content-Type": "text/csv"},
+    )
 
 
 async def _browser_link_owner(

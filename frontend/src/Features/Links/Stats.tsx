@@ -23,7 +23,13 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { downloadVisits } from '@/Shared/Lib/Csv';
-import { downloadCsv, downloadUrl, exportFilename } from '@/Shared/Lib/Utils';
+import {
+  downloadCsv,
+  downloadUrl,
+  exportFilename,
+  reportingDate,
+  reportingDay,
+} from '@/Shared/Lib/Utils';
 import { allStatsCsv, chartCsv } from '@/Features/Links/StatsExport';
 import {
   DropdownMenu,
@@ -243,8 +249,8 @@ export function Stats(): React.ReactElement {
     undefined,
   );
   const [visitDateRange, setVisitDateRange] = useState<VisitDateRange>(() => ({
-    start: dayjs().subtract(30, 'day').startOf('day'),
-    end: dayjs().endOf('day'),
+    start: reportingDay(reportingDate(-30), 'start'),
+    end: reportingDay(reportingDate(), 'end'),
   }));
   const [isExporting, setIsExporting] = useState(false);
 

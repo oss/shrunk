@@ -51,7 +51,8 @@ export function chartCsv(
 
 /**
  * Every tab in one CSV (`go-<alias>-statistics.csv`) as `section, name, clicks`, one block per tab.
- * Visits are the daily counts the Visits chart shows (its selected range), not raw visits.
+ * Visits, unique visitors and first-time visitors are the daily (Eastern-day) counts over the Visits chart's
+ * selected range, not raw visits.
  */
 export function allStatsCsv(
   visitStats: VisitStats | null,
@@ -66,6 +67,7 @@ export function allStatsCsv(
   return toCsv([
     ['section', 'name', 'clicks'],
     ...days.map((d) => ['visits', date(d), d.all_visits]),
+    ...days.map((d) => ['unique-visitors', date(d), d.unique_visits]),
     ...days.map((d) => ['first-time-visits', date(d), d.first_time_visits]),
     ...(geoipStats?.world ?? []).map((d) => ['country', d.code, d.value]),
     ...(geoipStats?.us ?? []).map((d) => ['us-state', d.code, d.value]),

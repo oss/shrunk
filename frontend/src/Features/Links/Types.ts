@@ -68,7 +68,10 @@ export interface OverallStats {
 export interface VisitDatum {
   _id: { year: number; month: number; day: number };
   all_visits: number;
+  /** Visitors whose first-ever visit to the link was this day. */
   first_time_visits: number;
+  /** Distinct visitors this day. */
+  unique_visits: number;
 }
 
 /**

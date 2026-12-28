@@ -260,7 +260,8 @@ def test_geoip_legacy_and_missing_data(subjects, kind):
 
 
 DAILY = BASE + "/stats/visits"
-DAY = {"year": 2026, "month": 1, "day": 2}
+# Seeded visits are at 2026-01-02T00:00Z, which is the evening of Jan 1 in Eastern time, the reporting calendar.
+DAY = {"year": 2026, "month": 1, "day": 1}
 
 
 @pytest.mark.parametrize("actor", [None, "user", "facstaff", "power", "guest", "admin", "blacklisted"])
@@ -274,7 +275,9 @@ def test_daily_permissions(subjects, actor):
         "GET",
         DAILY,
         status,
-        expected={"visits": [{"_id": DAY, "all_visits": 3, "first_time_visits": 2}]} if status == 200 else None,
+        expected={"visits": [{"_id": DAY, "all_visits": 3, "first_time_visits": 2, "unique_visits": 2}]}
+        if status == 200
+        else None,
     )
 
 
@@ -299,7 +302,12 @@ def test_daily_sources(subjects, query, all_visits, first_visits):
         DAILY + query,
         200,
         expected={
-            "visits": [{"_id": DAY, "all_visits": all_visits, "first_time_visits": first_visits}] if all_visits else []
+            # Every seeded visitor's visits fall on one day, so first-time and unique visitors match here.
+            "visits": [
+                {"_id": DAY, "all_visits": all_visits, "first_time_visits": first_visits, "unique_visits": first_visits}
+            ]
+            if all_visits
+            else []
         },
     )
 
@@ -381,7 +389,7 @@ def test_daily_recent_utc_default_and_chronology(subjects):
     )
 
 
-def test_daily_unique_is_scoped_to_selected_range(subjects):
+def test_visitor_seen_before_the_range_is_unique_but_not_first_time(subjects):
     from datetime import datetime
 
     seed_link(subjects)
@@ -395,5 +403,6 @@ def test_daily_unique_is_scoped_to_selected_range(subjects):
         DAILY,
         200,
         params={"start_date": "2026-01-02", "end_date": "2026-01-02", "source": "mail"},
-        expected={"visits": [{"_id": DAY, "all_visits": 2, "first_time_visits": 1}]},
+        # "one" first visited before the range, so they're returning, not first-time.
+        expected={"visits": [{"_id": DAY, "all_visits": 2, "first_time_visits": 0, "unique_visits": 1}]},
     )

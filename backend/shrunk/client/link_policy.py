@@ -82,7 +82,8 @@ def link_edit_access_query(link_id: ObjectId, netid: str, org_ids: list[ObjectId
     }
 
 
-def link_view_access_query(link_id: ObjectId, netid: str, org_ids: list[ObjectId]) -> dict[str, Any]:
+def link_view_access_query(link_id: ObjectId | dict[str, Any], netid: str, org_ids: list[ObjectId]) -> dict[str, Any]:
+    """Links ``netid`` may view; ``link_id`` is one id or a filter such as ``{"$in": ids}``."""
     return {
         "_id": link_id,
         "$or": [

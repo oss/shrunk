@@ -13,6 +13,7 @@ import { Button } from '@/Shared/ui/button';
 import { ButtonGroup } from '@/Shared/ui/button-group';
 import { Calendar } from '@/Shared/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/Shared/ui/popover';
+import { calendarDate, reportingDate, reportingDay } from '@/Shared/Lib/Utils';
 
 type Props = {
   visitStats: VisitStats | null;
@@ -40,8 +41,10 @@ const VisitsChart: React.FC<Props> = ({
   dateRange,
   onRangeChange,
 }) => {
-  const startDate = dateRange.start.toDate();
-  const endDate = dateRange.end.toDate();
+  // The range is Eastern days; the calendars show those days whatever the browser's time zone.
+  const startDate = calendarDate(dateRange.start);
+  const endDate = calendarDate(dateRange.end);
+  const today = dayjs(reportingDate()).toDate();
 
   if (visitStats === null) {
     return <></>;
@@ -51,19 +54,19 @@ const VisitsChart: React.FC<Props> = ({
 
   const handlePreset = (days: number) => {
     onRangeChange({
-      start: dayjs().add(days, 'd').startOf('day'),
-      end: dayjs().endOf('day'),
+      start: reportingDay(reportingDate(days), 'start'),
+      end: reportingDay(reportingDate(), 'end'),
     });
   };
 
   const handleStartSelect = (date: Date | undefined) => {
     if (!date) return;
-    onRangeChange({ ...dateRange, start: dayjs(date).startOf('day') });
+    onRangeChange({ ...dateRange, start: reportingDay(date, 'start') });
   };
 
   const handleEndSelect = (date: Date | undefined) => {
     if (!date) return;
-    onRangeChange({ ...dateRange, end: dayjs(date).endOf('day') });
+    onRangeChange({ ...dateRange, end: reportingDay(date, 'end') });
   };
 
   const getMsSinceEpoch = (datum: VisitDatum) =>
@@ -83,7 +86,7 @@ const VisitsChart: React.FC<Props> = ({
   const chartData = visits.map((el) => ({
     date: getMsSinceEpoch(el),
     total: el.all_visits,
-    unique: el.first_time_visits,
+    unique: el.unique_visits,
   }));
 
   return (
@@ -125,7 +128,7 @@ const VisitsChart: React.FC<Props> = ({
               selected={startDate}
               onSelect={handleStartSelect}
               defaultMonth={startDate}
-              disabled={(date: Date) => date > endDate || date > new Date()}
+              disabled={(date: Date) => date > endDate || date > today}
             />
           </PopoverContent>
         </Popover>
@@ -151,7 +154,7 @@ const VisitsChart: React.FC<Props> = ({
               selected={endDate}
               onSelect={handleEndSelect}
               defaultMonth={endDate}
-              disabled={(date: Date) => date < startDate || date > new Date()}
+              disabled={(date: Date) => date < startDate || date > today}
             />
           </PopoverContent>
         </Popover>

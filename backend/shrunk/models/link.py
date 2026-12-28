@@ -232,3 +232,46 @@ BULK_DELETE_SCHEMA = {
 
 class LinkBulkDelete(BaseModel):
     link_ids: list[str]
+
+
+BULK_STATS_SECTIONS = (
+    "summary",
+    "visits",
+    "unique-visitors",
+    "first-time-visits",
+    "locations",
+    "browsers",
+    "platforms",
+    "referrers",
+)
+BULK_STATS_MAX_LINKS = 1000
+
+BULK_STATS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["link_ids", "sections"],
+    "properties": {
+        "link_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": BULK_STATS_MAX_LINKS,
+            "uniqueItems": True,
+            "items": {"type": "string", "pattern": "^[0-9a-fA-F]{24}$"},
+        },
+        "sections": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": True,
+            "items": {"type": "string", "enum": list(BULK_STATS_SECTIONS)},
+        },
+        "start_date": {"type": "string", "maxLength": 64},
+        "end_date": {"type": "string", "maxLength": 64},
+    },
+}
+
+
+class LinkBulkStats(BaseModel):
+    link_ids: list[str]
+    sections: list[str]
+    start_date: str | None = None
+    end_date: str | None = None

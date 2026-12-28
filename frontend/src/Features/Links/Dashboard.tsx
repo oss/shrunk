@@ -163,9 +163,15 @@ export default function Dashboard({ mockData, demo }: Props) {
     linksQuery.fetchNextPage();
   }, [linksQuery]);
 
+  /** Reload the links, rejecting if that fails (`refetch` itself resolves with the error). */
+  const refreshLinks = async (): Promise<void> => {
+    const result = await linksQuery.refetch();
+    if (result.isError) throw result.error;
+  };
+
   const refreshAfterBulkAction = async (): Promise<void> => {
     try {
-      await linksQuery.refetch();
+      await refreshLinks();
     } catch {
       toast.error('Failed to refresh links');
     }
@@ -423,7 +429,7 @@ export default function Dashboard({ mockData, demo }: Props) {
         totalVisible={linkInfo?.length ?? 0}
         visibleSelectedCount={visibleSelectedCount}
         onClear={clearSelection}
-        onRefresh={refreshAfterBulkAction}
+        onRefresh={refreshLinks}
       />
     </div>
   );
