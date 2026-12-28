@@ -2,9 +2,11 @@
 
 from fastapi import APIRouter, Request
 from starlette.responses import Response
+from starlette.background import BackgroundTask
 from werkzeug.utils import redirect, send_file
+from werkzeug.exceptions import RequestedRangeNotSatisfiable
 from pathlib import Path
-from shrunk.http import ContractRoute, LegacyJSONResponse, query_value
+from shrunk.http import ContractRoute, LegacyJSONResponse, query_value, error_response
 from shrunk.client.links_async import get_link_info_by_alias, record_visit
 from shrunk.client.geoip import GeoipClient
 from pymongo.errors import PyMongoError
@@ -139,10 +141,10 @@ async def serve_shortened_links(request: Request, alias: str) -> Response:
         long_url = f"{long_url}{separator if params else ''}{urlencode(params)}"
     if source != "qr":
         source = None
-    await record_link_visit(request, link, tracking_id, mid, uid, source)
     if "://" not in long_url:
         long_url = f"http://{long_url}"
     response = redirect_response(long_url)
+    response.background = BackgroundTask(record_link_visit, request, link, tracking_id, mid, uid, source)
     set_tracking_cookie(request, response, tracking_id)
     return response
 
@@ -203,11 +205,19 @@ async def serve_tracking_pixel(request: Request, tracking_pixel: str) -> Respons
     ):
         return Response("There was an error trying to find your tracking pixel.", 404, media_type="text/html")
     tracking_id = await tracking_id_for(request)
-    await record_link_visit(request, link, tracking_id, query_value(request, "mid"), query_value(request, "uid"))
     environ = {
         "REQUEST_METHOD": request.method,
         **{f"HTTP_{key.upper().replace('-', '_')}": value for key, value in request.headers.items()},
     }
-    response = await run_in_threadpool(pixel_response, extension, environ)
-    set_tracking_cookie(request, response, tracking_id)
+    try:
+        response = await run_in_threadpool(pixel_response, extension, environ)
+    except RequestedRangeNotSatisfiable as error:
+        headers = dict(error.get_headers())
+        headers.pop("Content-Type", None)
+        response = error_response(request, 416, headers)
+    else:
+        set_tracking_cookie(request, response, tracking_id)
+    response.background = BackgroundTask(
+        record_link_visit, request, link, tracking_id, query_value(request, "mid"), query_value(request, "uid")
+    )
     return response

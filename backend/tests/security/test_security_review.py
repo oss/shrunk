@@ -196,9 +196,25 @@ def test_failed_promotion_rolls_back_all_writes(subjects, stage):
         db.command({"collMod": "urls", "validator": validator})
     urls_before = [list(subjects[1].urls.find())]
     try:
-        send(subjects, "PATCH", review_path("promote"), 500)
+        send(subjects, "PATCH", review_path("promote"), 409 if stage == "collision" else 500)
         assert [subjects[1].unsafe_links.find_one({"_id": LINK})] == before
         assert [list(subjects[1].urls.find())] == urls_before
     finally:
         _, db = subjects
         db.command({"collMod": "urls", "validator": {}})
+
+
+@pytest.mark.parametrize("failure", ["alias", "destination"])
+def test_approval_validation_preserves_pending_review(subjects, failure):
+    seed_review(subjects)
+    client, db = subjects
+    if failure == "alias":
+        db.urls.insert_one({"alias": "who-Review.png", "deleted": False, "is_tracking_pixel_link": True})
+    else:
+        db.grants.insert_one({"role": "blocked_url", "entity": "example.com"})
+    before = db.unsafe_links.find_one({"_id": LINK})
+    authenticate(subjects, "admin")
+    response = client.patch(review_path("promote"))
+    assert response.status_code == (409 if failure == "alias" else 400)
+    assert response.json()["error"]["code"] == ("ALIAS_UNAVAILABLE" if failure == "alias" else "INVALID_LONG_URL")
+    assert db.unsafe_links.find_one({"_id": LINK}) == before

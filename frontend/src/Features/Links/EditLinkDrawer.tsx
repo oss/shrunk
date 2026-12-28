@@ -143,7 +143,7 @@ export const EditLinkDrawer: React.FC<Props> = ({
       toast.error('Please input an alias.');
       return;
     }
-    if (alias.trim().length < 5) {
+    if (alias !== linkInfo.alias && alias.trim().length < 5) {
       toast.error('Aliases may be no shorter than 5 characters.');
       return;
     }

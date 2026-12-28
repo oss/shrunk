@@ -1,6 +1,7 @@
 """Existing indexes, applied once under the startup migration lock."""
 
 import pymongo
+from pymongo.collation import Collation
 
 
 def ensure_indexes(db: pymongo.database.Database) -> None:
@@ -13,6 +14,12 @@ def ensure_indexes(db: pymongo.database.Database) -> None:
         [("alias", pymongo.ASCENDING)],
         partialFilterExpression={"alias": {"$exists": True}, "deleted": False},
         unique=True,
+    )
+    db.urls.create_index(
+        [("alias", pymongo.ASCENDING)],
+        name="alias_case_insensitive",
+        collation=Collation("en", strength=2),
+        partialFilterExpression={"alias": {"$exists": True}, "deleted": False},
     )
     db.urls.create_index([("owner._id", pymongo.ASCENDING)])
     db.urls.create_index(
@@ -30,6 +37,7 @@ def ensure_indexes(db: pymongo.database.Database) -> None:
     db.unsafe_links.create_index([("status", pymongo.ASCENDING)])
 
     db.visits.create_index([("link_id", pymongo.ASCENDING)])
+    db.visits.create_index([("link_id", pymongo.ASCENDING), ("_id", pymongo.ASCENDING)])
     db.visits.create_index([("link_id", pymongo.ASCENDING), ("tracking_id", pymongo.ASCENDING)])
     # Daily stats and date-range exports filter one link's visits by time.
     db.visits.create_index([("link_id", pymongo.ASCENDING), ("time", pymongo.ASCENDING)])

@@ -7,6 +7,7 @@ from zlib import adler32
 from bson import ObjectId
 import pytest
 from tests.wire import BACKEND
+from tests.helpers import wait_for_visit_count
 from tests.wire import isolated
 from tests.wire import servers
 from tests.sessions.test_identity_routes_http import send, authenticate
@@ -196,11 +197,13 @@ def test_pixel_generated_cookie_allocation_and_reuse(subjects):
     assert ObjectId.is_valid(cookie)
     assert db.tracking_ids.count_documents({}) == 1
     assert db.tracking_ids.find_one({"_id": ObjectId(cookie)}) is not None
+    wait_for_visit_count(db, LINK, 1)
     assert db.visits.find_one({"link_id": LINK})["tracking_id"] == cookie
     assert reply.headers["set-cookie"] == f"shrunkid={cookie}; HttpOnly; Max-Age=31536000; Path=/; SameSite=lax"
     repeat = client.get("/api/core/t/pixel.png")
     assert repeat.cookies["shrunkid"] == cookie
     assert db.tracking_ids.count_documents({}) == 1
+    wait_for_visit_count(db, LINK, 2)
     assert db.visits.count_documents({"link_id": LINK, "tracking_id": cookie}) == 2
     assert db.urls.find_one({"_id": LINK})["unique_visits"] == 3
     replies.append(reply)

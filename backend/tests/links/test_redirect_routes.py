@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import pytest
 from tests.wire import isolated
+from tests.helpers import wait_for_visit_count
 from tests.sessions.test_identity_routes_http import authenticate, send
 from tests.links.test_link_routes import link_servers, seed_link, LINK  # noqa: F401
 
@@ -102,6 +103,7 @@ def existing_tracking(subjects):
 def visit_records(subjects, count, *, since, cookie=COOKIE, unique=1, source_ip="127.0.0.1"):
     records = []
     _client, db = subjects
+    wait_for_visit_count(db, LINK, count)
     link = db.urls.find_one({"_id": LINK})
     assert link["visits"] == 5 + count
     assert link["unique_visits"] == 2 + unique
@@ -284,12 +286,14 @@ def test_shortened_link_allocates_cookie_and_reuses_it(subjects):
     assert ObjectId.is_valid(cookie)
     assert db.tracking_ids.count_documents({}) == 1
     assert db.tracking_ids.find_one({"_id": ObjectId(cookie)}) is not None
+    wait_for_visit_count(db, LINK, 1)
     assert db.visits.find_one({"link_id": LINK})["tracking_id"] == cookie
     assert reply.headers["set-cookie"] == f"shrunkid={cookie}; HttpOnly; Max-Age=31536000; Path=/; SameSite=lax"
     assert reply.headers["location"] == "https://example.com/path"
     repeat = client.get("/link-alias")
     assert repeat.cookies["shrunkid"] == cookie
     assert db.tracking_ids.count_documents({}) == 1
+    wait_for_visit_count(db, LINK, 2)
     assert db.visits.count_documents({"link_id": LINK, "tracking_id": cookie}) == 2
     assert db.urls.find_one({"_id": LINK})["unique_visits"] == 3
     send(subjects, "OPTIONS", "/link-alias", 200)

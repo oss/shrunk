@@ -117,3 +117,31 @@ def test_first_visit_after_flask_clear_ignores_stale_visitor(db, link):
     visits(db, link, ["cookie", "cookie"])
     row = db.db.urls.find_one({"_id": link})
     assert (row["visits"], row["unique_visits"]) == (2, 1)
+
+
+def test_clear_uses_bounded_transactions_and_preserves_other_links(db, link, monkeypatch):
+    from pymongo.asynchronous.collection import AsyncCollection
+    from shrunk.client import links_async
+
+    monkeypatch.setattr(links_async, "CLEAR_VISITS_BATCH_SIZE", 3)
+    db.db.visits.insert_many([event(link, f"cookie-{i % 2}") for i in range(11)])
+    db.db.urls.update_one({"_id": link}, {"$set": {"visits": 11, "unique_visits": 2}})
+    other = ObjectId()
+    db.db.visits.insert_one(event(other, "cookie"))
+    original = AsyncCollection.delete_many
+    sizes = []
+
+    async def bounded(collection, query, *args, **kwargs):
+        if collection.name == "visits":
+            size = await collection.count_documents(query, session=kwargs.get("session"))
+            assert size <= 3, "unbounded visit deletion inside one transaction"
+            sizes.append(size)
+        return await original(collection, query, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncCollection, "delete_many", bounded)
+    clear(db, link)
+    assert sizes == [3, 3, 3, 2]
+    assert db.db.visits.count_documents({"link_id": other}) == 1
+    assert db.db.visits.count_documents({"link_id": link}) == 0
+    row = db.db.urls.find_one({"_id": link})
+    assert (row["visits"], row["unique_visits"]) == (0, 0)

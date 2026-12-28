@@ -146,3 +146,13 @@ def pending_security_link(db, **changes):
     document.update(status="pending", netid_of_last_modifier=None)
     identifier = db.db.unsafe_links.insert_one(document).inserted_id
     return identifier, db.db.unsafe_links.find_one({"_id": identifier})
+
+
+def wait_for_visit_count(db, link_id, count):
+    """Observe background accounting before checking its exact persisted result."""
+    import time
+
+    deadline = time.monotonic() + 10
+    while db.visits.count_documents({"link_id": link_id}) != count:
+        assert time.monotonic() < deadline, f"expected {count} persisted visits"
+        time.sleep(0.01)

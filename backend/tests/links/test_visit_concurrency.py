@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from tests.wire import BACKEND, isolated
+from tests.helpers import wait_for_visit_count
 from tests.wire import servers
 from tests.links.test_link_routes import seed_link, LINK
 
@@ -25,6 +26,7 @@ def test_concurrent_redirects_and_clear_preserve_exact_counts(visit_servers):
         with ThreadPoolExecutor(max_workers=32) as pool:
             responses = list(pool.map(lambda _: client.get("/link-alias"), range(200)))
         assert all(response.status_code == 302 for response in responses)
+        wait_for_visit_count(db, LINK, 200)
         row = db.urls.find_one({"_id": LINK})
         assert row["visits"] == db.visits.count_documents({"link_id": LINK}) == 200
         assert row["unique_visits"] == 1
@@ -33,5 +35,6 @@ def test_concurrent_redirects_and_clear_preserve_exact_counts(visit_servers):
         assert db.link_visitors.count_documents({"link_id": LINK}) == 0
         assert db.visits.count_documents({"link_id": LINK}) == 0
         assert client.get("/link-alias").status_code == 302
+        wait_for_visit_count(db, LINK, 1)
         row = db.urls.find_one({"_id": LINK})
         assert row["visits"] == row["unique_visits"] == 1

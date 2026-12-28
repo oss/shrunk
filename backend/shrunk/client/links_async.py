@@ -41,6 +41,7 @@ from shrunk.util.stats import BrowserStats, anonymized_visit
 from pymongo.errors import BulkWriteError, DuplicateKeyError, ExecutionTimeout
 from werkzeug.exceptions import BadRequest, ServiceUnavailable
 from pymongo import ReadPreference
+from pymongo.collation import Collation
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 from pymongo.asynchronous.client_session import AsyncClientSession
@@ -271,9 +272,10 @@ async def alias_is_duplicate(db: AsyncDatabase[dict[str, Any]], alias: str, is_t
                         {"is_tracking_pixel_link": {"$exists": False}},
                         {"is_tracking_pixel_link": is_tracking_pixel},
                     ],
-                    "alias": {"$regex": f"^{re.escape(alias)}$", "$options": "i"},
+                    "alias": alias,
                     "deleted": False,
                 },
+                collation=Collation("en", strength=2),
                 max_time_ms=1000,
             )
             is not None
@@ -427,19 +429,54 @@ async def delete_link(db: AsyncDatabase[dict[str, Any]], link_id: ObjectId, dele
         raise NoSuchObjectException
 
 
+CLEAR_VISITS_BATCH_SIZE = 500
+
+
 async def clear_visits(db: AsyncDatabase[dict[str, Any]], link_id: ObjectId) -> None:
-    async def transaction(session: AsyncClientSession) -> None:
-        await db.urls.update_one({"_id": link_id}, {"$set": {"visits": 0, "unique_visits": 0}}, session=session)
-        await db.visits.delete_many({"link_id": link_id}, session=session)
-        await db.link_visitors.delete_many({"link_id": link_id}, session=session)
+    # A fixed boundary prevents new traffic from keeping a clear request alive indefinitely.
+    last = await db.visits.find_one({"link_id": link_id}, {"_id": 1}, sort=[("_id", -1)])
+    cutoff = last["_id"] if last else None
+
+    async def transaction(session: AsyncClientSession) -> bool:
+        # Serialize each bounded batch with record_visit before reading its snapshot.
+        await db.urls.update_one({"_id": link_id}, {"$inc": {"visits": 0}}, session=session)
+        batch = (
+            await db.visits.find(
+                {"link_id": link_id, "_id": {"$lte": cutoff}},
+                {"tracking_id": 1},
+                session=session,
+            )
+            .limit(CLEAR_VISITS_BATCH_SIZE)
+            .to_list()
+            if cutoff is not None
+            else []
+        )
+        if not batch:
+            if await db.visits.find_one({"link_id": link_id}, {"_id": 1}, session=session) is None:
+                await db.urls.update_one({"_id": link_id}, {"$set": {"visits": 0, "unique_visits": 0}}, session=session)
+            return False
+        await db.visits.delete_many({"_id": {"$in": [row["_id"] for row in batch]}}, session=session)
+        identities = {row.get("tracking_id") for row in batch}
+        remaining = await db.visits.distinct(
+            "tracking_id", {"link_id": link_id, "tracking_id": {"$in": list(identities)}}, session=session
+        )
+        await db.urls.update_one(
+            {"_id": link_id},
+            {"$inc": {"visits": -len(batch), "unique_visits": -len(identities - set(remaining))}},
+            session=session,
+        )
+        return True
 
     async with db.client.start_session() as session:
-        await session.with_transaction(
+        while await session.with_transaction(
             transaction,
             read_concern=ReadConcern("snapshot"),
             write_concern=WriteConcern("majority"),
             read_preference=ReadPreference.PRIMARY,
-        )
+        ):
+            pass
+    # This legacy collection is no longer consulted by record_visit.
+    await db.link_visitors.delete_many({"link_id": link_id})
 
 
 async def record_visit(db: AsyncDatabase[dict[str, Any]], visit: dict[str, Any]) -> None:

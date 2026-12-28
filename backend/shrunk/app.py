@@ -230,7 +230,12 @@ class RequestMiddleware:
             if not health_probe and not valid_host:
                 await error_response(request, 400)(scope, receive, send_response)
                 return
-            check_limits = not health_probe
+            public_link_read = (
+                request.method in {"GET", "HEAD"}
+                and request.url.path != settings.sso_login_url
+                and re.fullmatch(r"/(?!api$|app$)[^/]+|/api/core/t/[^/]+", request.url.path)
+            )
+            check_limits = not (health_probe or public_link_read)
 
             async def allowed(kind: str, identity: str, limit: int) -> bool:
                 try:

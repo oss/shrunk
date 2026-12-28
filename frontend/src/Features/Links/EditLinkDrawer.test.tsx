@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.mocked(isValidAlias).mockResolvedValue(false);
 });
 
-function openDrawer() {
+function openDrawer(linkInfo = expiredLink) {
   const onOk = vi.fn().mockResolvedValue(undefined);
   const onRestored = vi.fn();
   render(
@@ -51,7 +51,7 @@ function openDrawer() {
           visible
           netid="owner"
           userPrivileges={new Set(['power_user'])}
-          linkInfo={expiredLink}
+          linkInfo={linkInfo}
           onOk={onOk}
           onRestored={onRestored}
           onCancel={vi.fn()}
@@ -125,4 +125,26 @@ it('blocks Restore while a save is validating its URL', async () => {
   expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
   resolveValidation();
   await waitFor(() => expect(onOk).toHaveBeenCalled());
+});
+
+it('saves a title change with an unchanged legacy short alias', async () => {
+  const { onOk } = openDrawer({ ...expiredLink, alias: 'cs1' });
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'New title' },
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(onOk).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'New title', alias: 'cs1' }),
+    ),
+  );
+});
+
+it('rejects changing an alias to a new short alias', async () => {
+  const { onOk } = openDrawer();
+  fireEvent.change(screen.getByLabelText('Alias'), {
+    target: { value: 'cs1' },
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onOk).not.toHaveBeenCalled();
 });

@@ -19,5 +19,6 @@ def test_search_and_alias_escape_regex_metacharacters(value):
     collection = SimpleNamespace(find_one=AsyncMock(return_value=None))
     assert asyncio.run(alias_is_duplicate(SimpleNamespace(urls=collection), value, False)) is False
     query = collection.find_one.call_args.args[0]
-    assert query["alias"]["$regex"] == f"^{escaped}$"
+    assert query["alias"] == value
+    assert collection.find_one.call_args.kwargs["collation"].document == {"locale": "en", "strength": 2}
     assert collection.find_one.call_args.kwargs["max_time_ms"] == 1000

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from shrunk.http import registered_route_paths
 from bson import ObjectId
 from shrunk.api_errors import ApiProblem
-from shrunk.client.exceptions import NoSuchObjectException, InvalidStateChange
+from shrunk.client.exceptions import NoSuchObjectException, InvalidStateChange, BadAliasException, BadLongURLException
 from shrunk.client.security_async import reject_link, promote_link
 from shrunk.client.security_async import get_unsafe_link_document, get_security_state
 from shrunk.client.security_async import toggle_security as toggle_security_state, security_risk_detected
@@ -123,4 +123,8 @@ async def promote(request: Request, link_id: str) -> Response:
         raise ApiProblem(404, "PENDING_LINK_NOT_FOUND", "This link is not awaiting review.") from error
     except InvalidStateChange as error:
         raise ApiProblem(409, "INVALID_SECURITY_STATE", "This link can no longer be approved.") from error
+    except BadAliasException as error:
+        raise ApiProblem(409, "ALIAS_UNAVAILABLE", "The requested alias is no longer available.") from error
+    except BadLongURLException as error:
+        raise ApiProblem(400, "INVALID_LONG_URL", "The destination URL is no longer allowed.") from error
     return LegacyJSONResponse(ApprovedLink.model_validate({"_id": identifier}))

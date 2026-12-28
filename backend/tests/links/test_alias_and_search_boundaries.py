@@ -139,3 +139,42 @@ def test_organization_search_deadline_and_timeout(failure: str | None) -> None:
     assert seen["maxTimeMS"] == 1000
     with pytest.raises(BadRequest):
         run(search_organizations(db, "alice", {**query, "query": "a" * 513}))
+
+
+@pytest.mark.parametrize("pixel", [False, True])
+def test_alias_equality_uses_collation_index(db, pixel):
+    from shrunk.database import ensure_indexes
+    from shrunk.migrations.index_alias_lookup import upgrade, downgrade
+    from tests.helpers import run_database_operation
+    from pymongo.collation import Collation
+
+    db.db.urls.insert_many([{"alias": f"scale-{i}", "deleted": False} for i in range(1000)])
+    db.db.urls.insert_one({"alias": "MiXeD", "deleted": False, "is_tracking_pixel_link": pixel})
+    downgrade(db.db)
+    upgrade(db.db)
+    upgrade(db.db)
+    assert run_database_operation(db, alias_is_duplicate, "mixed", pixel)
+    assert not run_database_operation(db, alias_is_duplicate, "mixed", not pixel)
+    assert not run_database_operation(db, alias_is_duplicate, "missing", pixel)
+    query = {"alias": "missing", "deleted": False}
+    plan = db.db.command(
+        "explain",
+        {"find": "urls", "filter": query, "collation": Collation("en", strength=2).document},
+        verbosity="executionStats",
+    )
+    assert plan["executionStats"]["totalKeysExamined"] <= 1
+    assert plan["executionStats"]["totalDocsExamined"] <= 1
+    downgrade(db.db)
+    assert "alias_case_insensitive" not in db.db.urls.index_information()
+    assert db.db.urls.count_documents({"alias": "MiXeD"}) == 1
+    ensure_indexes(db.db)
+
+
+@pytest.mark.parametrize("value", ["a.*", "[", "x+y", r"a\b"])
+def test_alias_equality_treats_regex_characters_literally(db, value):
+    from tests.helpers import run_database_operation
+
+    db.db.urls.insert_one({"alias": "another", "deleted": False})
+    assert not run_database_operation(db, alias_is_duplicate, value, False)
+    db.db.urls.insert_one({"alias": value, "deleted": False})
+    assert run_database_operation(db, alias_is_duplicate, value, False)

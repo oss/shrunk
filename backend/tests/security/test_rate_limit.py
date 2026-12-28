@@ -182,3 +182,23 @@ def test_production_rejects_host_and_forwarded_host_spoofing(db):
         )
         assert response.status_code == 200
         assert client.get("/api/core/enabled", headers={"Host": "alt.example"}).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/short-alias", "/api/core/t/pixel.gif"])
+@pytest.mark.parametrize("failure", ["exhausted", "store-error"])
+def test_public_link_reads_do_not_consume_management_limits(db, monkeypatch, path, failure):
+    limiter = AsyncMock(return_value=60) if failure == "exhausted" else AsyncMock(side_effect=PyMongoError("down"))
+    monkeypatch.setattr(application, "consume_limit", limiter)
+    with TestClient(application.create_app(db.settings)) as client:
+        assert client.get(path).status_code == 404
+    limiter.assert_not_awaited()
+
+
+@pytest.mark.parametrize("login_path", ["/login", "/sign-in", "/api/core/t/sso"])
+def test_sso_callback_retains_rate_limits(db, monkeypatch, login_path):
+    limiter = AsyncMock(return_value=60)
+    monkeypatch.setattr(application, "consume_limit", limiter)
+    settings = db.settings.model_copy(update={"sso_login_url": login_path})
+    with TestClient(application.create_app(settings)) as client:
+        assert client.get(login_path).status_code == 429
+    limiter.assert_awaited_once()
