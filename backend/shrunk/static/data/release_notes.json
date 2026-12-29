@@ -5,11 +5,11 @@
     "patch": 0,
     "projectDirector": "ah1371",
     "date": "Unreleased",
-    "description": "New features, accessibility improvements, and bug fixes following the 3.3.0 release.",
+    "description": "Changes since Shrunk 3.2.1.",
     "categories": {
       "features": [
         {
-          "text": "Allow for mass share, transfer, and deletion of links",
+          "text": "Share, transfer, or delete multiple links at once",
           "contributors": [
             "jds508",
             "ak2399"
@@ -24,34 +24,34 @@
           ]
         },
         {
-          "text": "Open an ownership request email when a direct transfer is unavailable",
+          "text": "Offer an ownership request email when your permissions prevent a direct transfer",
           "contributors": [
             "jds508"
           ]
         },
         {
-          "text": "Add health and readiness endpoints; health checks remain available during database outages",
+          "text": "Add health and readiness endpoints so OpenShift can pause traffic during database outages without restarting the backend",
           "contributors": [
             "jds508",
             "sb2787"
           ]
         },
         {
-          "text": "Let Super Tokens create organizations and NetID-owned links, and fetch links by ID",
+          "text": "Let Super Tokens create organizations and NetID-owned links",
           "contributors": [
             "ys973"
           ],
           "product": "public-api"
         },
         {
-          "text": "Let Super Tokens list links a user owns or can access through collaboration or organization membership",
+          "text": "List links a user owns or can access through collaboration or organization membership with a Super Token",
           "contributors": [
             "sb2787"
           ],
           "product": "public-api"
         },
         {
-          "text": "Let Super Tokens delete and restore links, and set or clear expiration dates",
+          "text": "Use a Super Token to delete or restore links and set or clear expiration dates",
           "contributors": [
             "sb2787"
           ],
@@ -60,45 +60,40 @@
       ],
       "improvements": [
         {
-          "text": "Added a card skeleton for the organization overview tab",
+          "text": "Show a loading placeholder while the organization overview loads",
           "contributors": [
             "jds508"
           ]
         },
         {
-          "text": "Replace pagination with infinite scrolling for the dashboard",
-          "contributors": [
-            "sb2787"
-          ]
-        }, 
-        {
-          "text": "Improved the coloring of the message of the day (MOTD) banner to align with dark mode", 
-          "contributors": [
-            "jds508"
-          ]
-        }, 
-        {
-          "text": "Combined the overview and links tab in the organizations page in order to reduce clutter",
-          "contributors": [
-            "hz675",
-            "jds508"
-          ]
-        }, 
-        {
-          "text": "Modernized the frontend styling by switching from Ant Design and Highcharts to TailwindCSS V4 with Shadcn Components",
+          "text": "Load more links as you scroll down the dashboard without showing duplicates",
           "contributors": [
             "sb2787",
             "jds508"
           ]
         },
         {
-          "text": "Add searching to organization link tables",
+          "text": "Make the message of the day easier to read in dark mode",
           "contributors": [
             "jds508"
           ]
         },
         {
-          "text": "Make link ownership transfers respect the current user's permissions",
+          "text": "Show organization details and links together on the Overview tab",
+          "contributors": [
+            "hz675",
+            "jds508"
+          ]
+        },
+        {
+          "text": "Refresh the interface and charts with Tailwind CSS and shadcn components",
+          "contributors": [
+            "sb2787",
+            "jds508"
+          ]
+        },
+        {
+          "text": "Search for links within an organization",
           "contributors": [
             "jds508"
           ]
@@ -147,7 +142,7 @@
           "product": "public-api"
         },
         {
-          "text": "List organization links at /api/v1/organizations/<org_id>/links. The /api/v1/links/<id> route now fetches one link and requires a Super Token. The legacy organization-and-link detail route remains available",
+          "text": "Use GET /api/v1/organizations/<org_id>/links to list organization links. GET /api/v1/links/<id> now returns one link and requires a Super Token. The previous two-ID route still returns organization link details",
           "contributors": [
             "ys973"
           ],
@@ -169,13 +164,6 @@
           "warning": true
         },
         {
-          "text": "Configure startup, readiness, and liveness probes so database outages stop backend traffic without triggering repeated restarts",
-          "contributors": [
-            "jds508",
-            "sb2787"
-          ]
-        },
-        {
           "text": "Update the FAQ instructions for creating links and requesting edit access",
           "contributors": [
             "sb2787"
@@ -188,13 +176,7 @@
           ]
         },
         {
-          "text": "Limit search field lengths and time out slow searches",
-          "contributors": [
-            "sb2787"
-          ]
-        },
-        {
-          "text": "Reduce memory use when searching All Links",
+          "text": "Limit search input length, stop slow searches, and reduce memory use in All Links",
           "contributors": [
             "sb2787"
           ]
@@ -202,37 +184,31 @@
       ],
       "fixes": [
         {
-          "text": "Fixed the styling on the organization collaborate modal so that all components were the same height",
+          "text": "Align fields in the sharing dialog and let users close it with an empty input",
           "contributors": [
             "jds508"
           ]
         },
         {
-          "text": "Fixed the Collaborator Modal to allow for other users to be added with the Owner role as well as improving the modal for sharing between users and organizations.",
+          "text": "Allow multiple users to share ownership of a link",
           "contributors": [
             "jds508"
           ]
         },
         {
-          "text": "Fixed the Collaborator Modal to allow for it to be closed without validation errors when the input is empty.",
-          "contributors": [
-            "jds508"
-          ]
-        },
-        {
-          "text": "Fix parameter tabs not showing correct page on page load",
+          "text": "Open the correct tab when following a link to a specific tab",
           "contributors": [
             "ak2399"
           ]
         },
         {
-          "text": "Allowed users who are not in an organization to view the organization name when shared a link.",
+          "text": "Show the owning organization’s name to people outside the organization who have access to a link",
           "contributors": [
             "jds508"
           ]
-        }, 
+        },
         {
-          "text": "Implemented a toast on copy of original link or shortened link from link card",
+          "text": "Confirm when you copy an original or shortened URL from a link card",
           "contributors": [
             "jds508"
           ]
@@ -244,13 +220,7 @@
           ]
         },
         {
-          "text": "Prevent duplicate links while loading the dashboard with infinite scrolling",
-          "contributors": [
-            "jds508"
-          ]
-        },
-        {
-          "text": "Fix alert dialog animations and link and organization interface issues",
+          "text": "Fix alert dialog animations",
           "contributors": [
             "sb2787"
           ]
@@ -281,7 +251,7 @@
           ]
         },
         {
-          "text": "Use the Shibboleth hostname configured at runtime for sign-in",
+          "text": "Use the configured Shibboleth hostname at runtime and load the correct sign-in configuration on OpenShift to prevent HTTP 500 errors",
           "contributors": [
             "sb2787"
           ]
@@ -331,7 +301,7 @@
           ]
         },
         {
-          "text": "Use UTC for default link visit date ranges",
+          "text": "Use UTC for default visit ranges and chart dates, and let users choose the date range for visit charts",
           "contributors": [
             "sb2787"
           ]
@@ -361,19 +331,7 @@
           ]
         },
         {
-          "text": "Fix Shibboleth configuration loading in OpenShift to prevent sign-in from returning HTTP 500",
-          "contributors": [
-            "sb2787"
-          ]
-        },
-        {
           "text": "Fix restoring deleted links from the edit drawer, and prevent closing it while a save or restore is in progress",
-          "contributors": [
-            "sb2787"
-          ]
-        },
-        {
-          "text": "Show link visit dates in UTC, and let users choose the date range for visit charts",
           "contributors": [
             "sb2787"
           ]
@@ -416,7 +374,14 @@
           ]
         },
         {
-          "text": "Fix dashboard, organization, and access token page regressions found in QA",
+          "text": "Focus the first missing field when creating an access token and return keyboard focus to the original button after closing link and organization dialogs",
+          "contributors": [
+            "sb2787"
+          ]
+        },
+        {
+          "product": "ms-office",
+          "text": "Include the Outlook add-in files in the production image so the add-in is available without a startup download",
           "contributors": [
             "sb2787"
           ]
